@@ -249,7 +249,9 @@ func networkTools() []*tool {
 		{
 			name: "beacon_get_stats_series", title: "Activity over time",
 			desc: "Hourly network activity for an area between two times: packets and observations per hour. Use it for trends and \"how did activity change\" questions. Hours are whole and history goes back about 90 days.",
-			args: with(areaArgs, argSince, argUntil, argDetail),
+			args: with(areaArgs, argSince, argUntil, argDetail,
+				arg{name: "interval", kind: "string", enum: []string{"1h", "24h"}, desc: "Hourly (default) or UTC calendar-day buckets. Daily packet totals sum hourly distinct hashes; observer-hours are not distinct observers."},
+				arg{name: "includeSeries", kind: "boolean", desc: "False returns only window summary and completeness metadata, without time buckets. Default true."}),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				return statWindow(ctx, s, a, "/stats/series", "Hourly activity.")
 			},
@@ -381,6 +383,7 @@ func statWindow(ctx context.Context, s *service, a args, path, summary string) (
 	}
 	if path == "/stats/series" {
 		addSeriesCoverage(env)
+		compactStatsSeries(env, a)
 	}
 	return env, nil
 }
