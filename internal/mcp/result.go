@@ -93,7 +93,7 @@ func (s *shaped) walk(key string, v any, detailed bool) any {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, child := range x {
-			if !detailed && (conciseDrop[k] || child == nil) {
+			if !detailed && (conciseDrop[k] || child == nil && k != "items" && k != "hasMore") {
 				continue
 			}
 			out[k] = s.walk(k, child, detailed)

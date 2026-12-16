@@ -16,11 +16,11 @@ func TestMalformedListResponsesAreNotZeroResults(t *testing.T) {
 		`{"items":null,"hasMore":true}`,
 		`{"unexpected":[]}`,
 	} {
-		if env, err := respondList(json.RawMessage(raw), args{"detail": "detailed"}, nil, "row(s)"); err == nil {
+		if env, err := respondList(json.RawMessage(raw), args{}, nil, "row(s)"); err == nil {
 			t.Errorf("malformed response accepted: %s: %+v", raw, env)
 		}
 	}
-	for _, raw := range []string{`[]`, `null`, `{"items":[],"hasMore":false}`} {
+	for _, raw := range []string{`[]`, `null`, `{"items":null,"hasMore":false}`, `{"items":[],"hasMore":false}`} {
 		env, err := respondList(json.RawMessage(raw), args{}, nil, "row(s)")
 		if err != nil || count(env.Data) != 0 {
 			t.Fatalf("valid empty response rejected: %s: %v", raw, err)
