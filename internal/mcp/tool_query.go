@@ -13,17 +13,11 @@ import (
 )
 
 // area turns the area arguments into query parameters and a scope note.
-func area(a args, q url.Values, scope map[string]any) error {
-	given := 0
-	for _, n := range []string{"iata", "region"} {
-		if a.has(n) {
-			given++
-		}
-	}
-	if given > 1 {
+func area(iata, region string, q url.Values, scope map[string]any) error {
+	if iata != "" && region != "" {
 		return errInvalid("Give iata or region, not both.")
 	}
-	if v := a.str("iata"); v != "" {
+	if v := iata; v != "" {
 		codes := []string{}
 		for _, part := range strings.Split(v, ",") {
 			code := strings.ToUpper(strings.TrimSpace(part))
@@ -44,11 +38,11 @@ func area(a args, q url.Values, scope map[string]any) error {
 		q.Set("iatas", strings.Join(codes, ","))
 		scope["iata"] = codes
 	}
-	if v := strings.ToLower(a.str("region")); v != "" {
+	if v := strings.ToLower(region); v != "" {
 		q.Set("region", v)
 		scope["region"] = v
 	}
-	if given == 0 {
+	if iata == "" && region == "" {
 		scope["area"] = "all areas on this server"
 	}
 	return nil
@@ -84,11 +78,11 @@ func parseWhen(name, v string, now time.Time) (int64, error) {
 
 // window reads since and until. The default duration ends at the effective
 // until (or now). Presence is distinct from epoch zero.
-func window(a args, q url.Values, scope map[string]any, defSince time.Duration, needBoth bool) error {
+func window(sinceText, untilText string, q url.Values, scope map[string]any, defSince time.Duration, needBoth bool) error {
 	now := time.Now()
 	var since, until int64
 	var hasSince, hasUntil bool
-	if v := a.str("until"); v != "" {
+	if v := untilText; v != "" {
 		ms, err := parseWhen("until", v, now)
 		if err != nil {
 			return err
@@ -97,7 +91,7 @@ func window(a args, q url.Values, scope map[string]any, defSince time.Duration, 
 	} else if needBoth {
 		until, hasUntil = now.UnixMilli(), true
 	}
-	if v := a.str("since"); v != "" {
+	if v := sinceText; v != "" {
 		ms, err := parseWhen("since", v, now)
 		if err != nil {
 			return err
@@ -135,8 +129,7 @@ func encodeCursor(key, value string) string {
 
 // applyCursor puts a cursor from a previous page back into the query. Only the paging parameters
 // this server hands out are accepted, so a cursor cannot smuggle in other filters.
-func applyCursor(a args, q url.Values) error {
-	token := a.str("cursor")
+func applyCursor(token string, q url.Values) error {
 	if token == "" {
 		return nil
 	}

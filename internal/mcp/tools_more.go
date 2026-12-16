@@ -54,14 +54,8 @@ func areaQuery(ctx context.Context, s *service, value string) (url.Values, strin
 
 func moreTools() []*tool {
 	return []*tool{
-		{
-			name: "beacon_compare_areas", title: "Compare two areas",
-			desc: "Compare area rollups and historical node types; windows are independent and areas may overlap.",
-			args: []arg{
-				{name: "areaA", kind: "string", required: true, desc: "First area: IATA code or region slug."},
-				{name: "areaB", kind: "string", required: true, desc: "Second area: IATA code or region slug."},
-				argDetail},
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
+		newTool("beacon_compare_areas", "Compare two areas", "Compare area rollups and historical node types; windows are independent and areas may overlap.",
+			func(ctx context.Context, s *service, a *compareAreasInput) (*envelope, error) {
 				out := map[string]any{}
 				scope := map[string]any{}
 				var firstSet []string
@@ -69,7 +63,7 @@ func moreTools() []*tool {
 				labels := map[string]string{}
 				overlap := []string{}
 				for _, side := range []string{"areaA", "areaB"} {
-					q, label, err := areaQuery(ctx, s, a.str(side))
+					q, label, err := areaQuery(ctx, s, map[string]string{"areaA": a.AreaA, "areaB": a.AreaB}[side])
 					if err != nil {
 						return nil, err
 					}
@@ -102,7 +96,7 @@ func moreTools() []*tool {
 						if err != nil {
 							return nil, err
 						}
-						sh, err := shape(raw, a.detailed())
+						sh, err := shape(raw, detailed(a.Detail, ""))
 						if err != nil {
 							return nil, err
 						}
@@ -117,23 +111,17 @@ func moreTools() []*tool {
 				}
 				return env, nil
 			},
-		},
-		{
-			name: "beacon_compare_nodes", title: "Compare two nodes",
-			desc: "Compare two nodes: type, last seen, clock, neighbor count and originated activity over 24h/7d.",
-			args: []arg{
-				{name: "nodeA", kind: "string", required: true, desc: "First node: UUID, name or public key."},
-				{name: "nodeB", kind: "string", required: true, desc: "Second node: UUID, name or public key."},
-				{name: "range", kind: "string", enum: []string{"24h", "168h"}, desc: "Activity window. Default 24h."}},
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				rng := a.str("range")
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_compare_nodes", "Compare two nodes", "Compare two nodes: type, last seen, clock, neighbor count and originated activity over 24h/7d.",
+			func(ctx context.Context, s *service, a *compareNodesInput) (*envelope, error) {
+				rng := a.Range
 				if rng == "" {
 					rng = "24h"
 				}
 				out, scope := map[string]any{}, map[string]any{"range": rng}
 				resolved := map[string]*entity{}
 				for _, side := range []string{"nodeA", "nodeB"} {
-					e, env, err := s.resolveNode(ctx, a.str(side), nil)
+					e, env, err := s.resolveNode(ctx, map[string]string{"nodeA": a.NodeA, "nodeB": a.NodeB}[side], nil)
 					if e == nil {
 						return choiceWithResolved(env, side, scope), err
 					}
@@ -173,35 +161,29 @@ func moreTools() []*tool {
 				return &envelope{Data: out, Scope: scope, Notes: []string{untrustedNote},
 					Summary: "Two nodes over the same window. Heard counts depend on which observers are near each node."}, nil
 			},
-		},
-		{
-			name: "beacon_list_observer_directory", title: "Observer directory with traffic",
-			desc: "Rank observers by traffic over 7 days by default, up to 31 days.",
-			args: with(areaArgs,
-				arg{name: "name", kind: "string", desc: "Partial, case-insensitive display name."},
-				arg{name: "status", kind: "string", enum: []string{"online", "offline"}, desc: "Reported status."},
-				arg{name: "type", kind: "string", desc: "Observer software type."},
-				arg{name: "broker", kind: "string", desc: "MQTT broker name."},
-				arg{name: "scope", kind: "string", desc: "Exact scope name, e.g. #bc."},
-				arg{name: "sort", kind: "string", enum: []string{"traffic", "name"}, desc: "Order. Default traffic."},
-				argSince, argUntil, argLimit, argCursor, argDetail),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
-				if err := area(a, q, scope); err != nil {
+			enumConstraint("range", []string{"24h", "168h"}),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_list_observer_directory", "Observer directory with traffic", "Rank observers by traffic over 7 days by default, up to 31 days.",
+			func(ctx context.Context, s *service, a *listObserverDirectoryInput) (*envelope, error) {
+				q, scope := url.Values{"limit": {strconv.Itoa(valueOr(a.Limit, defaultLimit))}}, map[string]any{}
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
 				// The REST cursor is only valid with the window of the page it came from, so this
 				// tool's cursor carries the window with it.
-				if a.has("cursor") {
-					if err := applyDirectoryCursor(a.str("cursor"), q); err != nil {
+				if a.Cursor != "" {
+					if err := applyDirectoryCursor(a.Cursor, q); err != nil {
 						return nil, err
 					}
-				} else if err := window(a, q, scope, 0, false); err != nil {
+				} else if err := window(a.Since, a.Until, q, scope, 0, false); err != nil {
 					return nil, err
 				}
-				for _, n := range []string{"name", "status", "type", "broker", "scope", "sort"} {
-					setStr(a, q, n, n)
-				}
+				setStr(q, "name", a.Name)
+				setStr(q, "status", a.Status)
+				setStr(q, "type", a.Type)
+				setStr(q, "broker", a.Broker)
+				setStr(q, "scope", a.Scope)
+				setStr(q, "sort", a.Sort)
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
@@ -210,7 +192,7 @@ func moreTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, a.detailed())
+				sh, err := shape(raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
@@ -233,53 +215,50 @@ func moreTools() []*tool {
 				return &envelope{Data: items, Page: page, Scope: scope, Notes: []string{untrustedNote},
 					Summary: strconv.Itoa(count(items)) + " observer(s) with their traffic in the window."}, nil
 			},
-		},
-		{
-			name: "beacon_list_observer_adverts", title: "Adverts heard by an observer",
-			desc: "Recent adverts heard by an observer, with originating node, path and signal.",
-			args: with(observerArgs, argLimit, argCursor),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := observerFor(ctx, s, a)
+			enumConstraint("status", []string{"online", "offline"}),
+			enumConstraint("sort", []string{"traffic", "name"}),
+			intConstraint("limit", 1, maxLimit),
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_list_observer_adverts", "Adverts heard by an observer", "Recent adverts heard by an observer, with originating node, path and signal.",
+			func(ctx context.Context, s *service, a *listObserverAdvertsInput) (*envelope, error) {
+				e, env, err := observerFor(ctx, s, a.Observer, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
-				q := url.Values{"limit": {strconv.Itoa(a.limit())}}
-				if err := applyCursor(a, q); err != nil {
+				q := url.Values{"limit": {strconv.Itoa(valueOr(a.Limit, defaultLimit))}}
+				if err := applyCursor(a.Cursor, q); err != nil {
 					return nil, err
 				}
 				raw, err := s.get(ctx, "/observers/"+e.ID+"/adverts", q)
 				if err != nil {
 					return nil, err
 				}
-				return respondList(raw, a, entityScope("observer", e), "advert(s)")
+				return respondList(raw, listOptions{Limit: a.Limit, Detail: a.Detail}, entityScope("observer", e), "advert(s)")
 			},
-		},
-		{
-			name: "beacon_list_brokers", title: "List MQTT brokers",
-			desc: "MQTT connections/status or original sources over 30 days; not radio hops.",
-			args: []arg{{name: "kind", kind: "string", enum: []string{"connections", "sources"}, desc: "connections or sources."}, argLimit},
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			intConstraint("limit", 1, maxLimit),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_list_brokers", "List MQTT brokers", "MQTT connections/status or original sources over 30 days; not radio hops.",
+			func(ctx context.Context, s *service, a *listBrokersInput) (*envelope, error) {
 				path := "/brokers"
-				if a.str("kind") == "sources" {
+				if a.Kind == "sources" {
 					path = "/brokers/sources"
 				}
 				raw, err := s.get(ctx, path, nil)
 				if err != nil {
 					return nil, err
 				}
-				if !a.has("limit") {
-					a["limit"] = maxLimit
+				if a.Limit == nil {
+					a.Limit = ptr(maxLimit)
 				}
-				return respondList(raw, a, map[string]any{"kind": orDefault(a.str("kind"), "connections")}, "broker(s)")
+				return respondList(raw, listOptions{Limit: a.Limit}, map[string]any{"kind": orDefault(a.Kind, "connections")}, "broker(s)")
 			},
-		},
-		{
-			name: "beacon_list_scopes", title: "Transport scopes",
-			desc: "Transport scopes in an area, or global details by exact case-sensitive name.",
-			args: with(areaArgs, arg{name: "name", kind: "string", desc: "A scope name, e.g. #bc, to get its details."}, argLimit, argDetail),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				if name := a.str("name"); name != "" {
-					if a.has("iata") || a.has("region") {
+			enumConstraint("kind", []string{"connections", "sources"}),
+			intConstraint("limit", 1, maxLimit)),
+		newTool("beacon_list_scopes", "Transport scopes", "Transport scopes in an area, or global details by exact case-sensitive name.",
+			func(ctx context.Context, s *service, a *listScopesInput) (*envelope, error) {
+				if name := a.Name; name != "" {
+					if a.IATA != "" || a.Region != "" {
 						return nil, errInvalid("Named scope detail is global; omit iata and region, or list scopes by area without name.")
 					}
 					if name == "." || name == ".." || strings.ContainsAny(name, "/?") || len(name) > 64 {
@@ -289,10 +268,10 @@ func moreTools() []*tool {
 					if err != nil {
 						return nil, err
 					}
-					return respondOne(raw, a, map[string]any{"scope": name}, "Scope detail.")
+					return respondOne(raw, detailed(a.Detail, ""), map[string]any{"scope": name}, "Scope detail.")
 				}
 				q, scope := url.Values{}, map[string]any{}
-				if err := area(a, q, scope); err != nil {
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
 				if err := s.validateAreaQuery(ctx, q); err != nil {
@@ -303,12 +282,13 @@ func moreTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				if !a.has("limit") {
-					a["limit"] = maxLimit
+				if a.Limit == nil {
+					a.Limit = ptr(maxLimit)
 				}
-				return respondList(raw, a, scope, "scope(s)")
+				return respondList(raw, listOptions{Limit: a.Limit, Detail: a.Detail}, scope, "scope(s)")
 			},
-		},
+			intConstraint("limit", 1, maxLimit),
+			enumConstraint("detail", []string{"concise", "detailed"})),
 	}
 }
 

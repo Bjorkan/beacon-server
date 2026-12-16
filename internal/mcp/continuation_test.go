@@ -49,9 +49,9 @@ func TestContinuationBindsToolFiltersAndRelativeWindow(t *testing.T) {
 }
 
 func TestContinuationAnchorDoesNotMove(t *testing.T) {
-	tl := &tool{name: "test", args: []arg{argCursor, argSince}}
+	tl := testTool(t, "beacon_search_messages")
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
-	first := args{"since": "24h"}
+	first := testWire(t, &searchMessagesInput{Since: "24h"})
 	c, err := prepareContinuation(tl, first, now)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestContinuationAnchorDoesNotMove(t *testing.T) {
 	if err := c.finish(env); err != nil {
 		t.Fatal(err)
 	}
-	next := args{"since": "24h", "cursor": env.Page.NextCursor}
+	next := testWire(t, &searchMessagesInput{Since: "24h", Cursor: env.Page.NextCursor})
 	if _, err := prepareContinuation(tl, next, now.Add(time.Hour)); err != nil || next.str("since") != first.str("since") || next.str("cursor") != "opaque" {
 		t.Fatalf("unstable continuation: %v %v", next, err)
 	}
@@ -127,10 +127,10 @@ func TestInvalidProjectionDoesNotReadREST(t *testing.T) {
 }
 
 func TestContinuationAfterElicitationUsesOriginalFilters(t *testing.T) {
-	tl := &tool{name: "beacon_list_node_packets", args: []arg{argCursor, argNode}}
+	tl := testTool(t, "beacon_list_node_packets")
 	now := time.Now()
-	original := args{"node": "ridge"}
-	selected := args{"node": nodeA}
+	original := testWire(t, &listNodePacketsInput{Node: "ridge"})
+	selected := testWire(t, &listNodePacketsInput{Node: nodeA})
 	c, err := prepareContinuation(tl, selected, now, original)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestContinuationAfterElicitationUsesOriginalFilters(t *testing.T) {
 	if err := c.finish(env); err != nil {
 		t.Fatal(err)
 	}
-	next := args{"node": "ridge", "cursor": env.Page.NextCursor}
+	next := testWire(t, &listNodePacketsInput{Node: "ridge", Cursor: env.Page.NextCursor})
 	if _, err := prepareContinuation(tl, next, now); err != nil || next.str("node") != nodeA {
 		t.Fatalf("resume: %v, %v", next, err)
 	}
@@ -148,7 +148,7 @@ func TestContinuationAfterElicitationUsesOriginalFilters(t *testing.T) {
 func TestCursorEncoderRejectsUnusableLength(t *testing.T) {
 	value := strings.Repeat("a", maxUpstreamCursorLen)
 	q := url.Values{}
-	if err := applyCursor(args{"cursor": encodeCursor("pageCursor", value)}, q); err != nil || q.Get("pageCursor") != value {
+	if err := applyCursor(encodeCursor("pageCursor", value), q); err != nil || q.Get("pageCursor") != value {
 		t.Fatalf("valid boundary cursor: %v", err)
 	}
 	if encodeCursor("pageCursor", value+"a") != "" {
@@ -199,11 +199,11 @@ func TestPacketContinuationPinsDefaultUpperBoundAndDisclosesTimestampCursor(t *t
 
 func TestWindowRetainsExplicitEpochAndHistoricalDefault(t *testing.T) {
 	q, scope := url.Values{}, map[string]any{}
-	if err := window(args{"since": "1970-01-01", "until": "1970-01-02"}, q, scope, 0, false); err != nil || q.Get("since") != "0" || q.Get("until") != "86400000" {
+	if err := window("1970-01-01", "1970-01-02", q, scope, 0, false); err != nil || q.Get("since") != "0" || q.Get("until") != "86400000" {
 		t.Fatalf("epoch bounds: %v, %v", q, err)
 	}
 	q, scope = url.Values{}, map[string]any{}
-	if err := window(args{"until": "2026-01-02"}, q, scope, 24*time.Hour, true); err != nil || scope["since"] != "2026-01-01T00:00:00Z" {
+	if err := window("", "2026-01-02", q, scope, 24*time.Hour, true); err != nil || scope["since"] != "2026-01-01T00:00:00Z" {
 		t.Fatalf("historical default: %v, %v", scope, err)
 	}
 }

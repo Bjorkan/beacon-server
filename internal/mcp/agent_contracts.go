@@ -150,8 +150,8 @@ func (s *service) validateAreaSides(ctx context.Context, a, b string, position b
 // backfillResult preserves the existing REST observation rows without
 // pretending they carry observation IDs. The upstream endpoint does not expose
 // the row ID, so a client cannot advance a reliable checkpoint from this list.
-func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelope, error) {
-	sh, err := shape(raw, a.detailed())
+func backfillResult(raw json.RawMessage, a *searchPacketsInput, scope map[string]any) (*envelope, error) {
+	sh, err := shape(raw, detailed(a.Detail, ""))
 	if err != nil {
 		return nil, err
 	}
@@ -159,16 +159,16 @@ func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelop
 	if !ok {
 		return nil, &callError{Code: codeInternal, Message: "Backfill returned an unexpected result."}
 	}
-	more := len(rows) > a.limit()
+	more := len(rows) > valueOr(a.Limit, defaultLimit)
 	if more {
-		rows = rows[:a.limit()]
+		rows = rows[:valueOr(a.Limit, defaultLimit)]
 	}
 	n := len(rows)
 	scope["continuationAvailable"] = false
 	scope["additionalRowsExist"] = more
 	scope["mode"] = "single_batch_observation_backfill"
-	scope["requestedLimit"] = a.limit()
-	scope["effectiveUpstreamLimit"] = a.limit() + 1
+	scope["requestedLimit"] = valueOr(a.Limit, defaultLimit)
+	scope["effectiveUpstreamLimit"] = valueOr(a.Limit, defaultLimit) + 1
 	env := &envelope{
 		Data: rows, Scope: scope,
 		Page:    &pageInfo{Truncated: more, ReturnedCount: &n},
@@ -342,7 +342,7 @@ func normalizeToolTimes(key string, v any) any {
 
 // compactStatsSeries retains the original window summary. Calendar-day
 // values are sums of complete hourly buckets, not distinct daily counts.
-func compactStatsSeries(env *envelope, a args) error {
+func compactStatsSeries(env *envelope, interval string, includeSeries *bool) error {
 	data, ok := env.Data.(map[string]any)
 	if !ok {
 		return nil
@@ -351,13 +351,13 @@ func compactStatsSeries(env *envelope, a args) error {
 	if !ok {
 		return nil
 	}
-	include, set := a.boolean("includeSeries")
+	include, set := optionalBool(includeSeries)
 	if set && !include {
 		delete(data, "hours")
 		data["seriesIncluded"] = false
 		return nil
 	}
-	if a.str("interval") != "24h" {
+	if interval != "24h" {
 		data["interval"] = "1h"
 		return nil
 	}

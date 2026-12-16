@@ -49,7 +49,7 @@ func checkRegionContinuation(ctx context.Context, codes []string) error {
 	return nil
 }
 
-func prepareContinuation(t *tool, a args, now time.Time, original ...args) (continuation, error) {
+func prepareContinuation(t *tool, a wireArgs, now time.Time, original ...wireArgs) (continuation, error) {
 	var c continuation
 	c.enabled = t.hasArg("cursor")
 	if !c.enabled {
@@ -66,7 +66,7 @@ func prepareContinuation(t *tool, a args, now time.Time, original ...args) (cont
 		filterArgs = original[0]
 	}
 	c.region = filterArgs.str("region") != ""
-	filters := make(args, len(filterArgs))
+	filters := make(wireArgs, len(filterArgs))
 	for k, v := range filterArgs {
 		switch k {
 		case "cursor", "limit", "detail", "fields", "summaryOnly", "includeTypeFacets", "onAmbiguous":
@@ -76,8 +76,8 @@ func prepareContinuation(t *tool, a args, now time.Time, original ...args) (cont
 		}
 	}
 	body, err := json.Marshal(struct {
-		Tool string `json:"tool"`
-		Args args   `json:"args"`
+		Tool string   `json:"tool"`
+		Args wireArgs `json:"args"`
 	}{t.name, filters})
 	if err != nil {
 		return c, err
@@ -113,16 +113,16 @@ func prepareContinuation(t *tool, a args, now time.Time, original ...args) (cont
 				return c, bad
 			}
 			// Use the original resolved identity even if its name now resolves elsewhere.
-			a[c.entityArg] = id
+			a.setString(c.entityArg, id)
 			inner = cursor
 		}
-		a["cursor"] = inner
+		a.setString("cursor", inner)
 	}
 	// Packet listing supports an upper time bound. Keep the default bound
 	// stable across pages, rather than letting newly arriving traffic extend
 	// the window. Observation backfill does not accept a time bound.
 	if t.name == "beacon_search_packets" && !a.has("afterObservationId") && !a.has("until") {
-		a["until"] = time.UnixMilli(c.anchor).UTC().Format(time.RFC3339Nano)
+		a.setString("until", time.UnixMilli(c.anchor).UTC().Format(time.RFC3339Nano))
 	}
 	for _, key := range []string{"since", "until", "heardSince"} {
 		if value := a.str(key); ageSpec.MatchString(strings.ToLower(value)) {
@@ -130,7 +130,7 @@ func prepareContinuation(t *tool, a args, now time.Time, original ...args) (cont
 			if err != nil {
 				return c, err
 			}
-			a[key] = time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
+			a.setString(key, time.UnixMilli(ms).UTC().Format(time.RFC3339Nano))
 		}
 	}
 	return c, nil

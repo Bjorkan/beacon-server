@@ -47,8 +47,7 @@ func TestAdvertisedInputTypesAndLength(t *testing.T) {
 	}
 	for _, tool := range allTools() {
 		if tool.name == "beacon_search_nodes" {
-			props := tool.inputSchema()["properties"].(map[string]any)
-			if props["cursor"].(map[string]any)["maxLength"] != float64(maxCursorLen) {
+			if got := tool.schema.Properties["cursor"].MaxLength; got == nil || *got != maxCursorLen {
 				t.Fatal("cursor length not advertised")
 			}
 		}
@@ -100,12 +99,12 @@ func TestTimestampConversionAndUnknownSentinel(t *testing.T) {
 
 func TestDetailedMessageTextAndClippingNotice(t *testing.T) {
 	raw := json.RawMessage(`[{"id":1,"content":"first\nsecond\tthird"}]`)
-	env, err := respondList(raw, args{"detail": "detailed"}, nil, "messages")
+	env, err := respondList(raw, listOptions{Detail: "detailed"}, nil, "messages")
 	if err != nil || env.Data.([]any)[0].(map[string]any)["content"] != "first\nsecond\tthird" {
 		t.Fatalf("detailed message lost formatting: %+v, %v", env, err)
 	}
 	body, _ := json.Marshal([]any{map[string]any{"content": strings.Repeat("x", detailedStringMax+1)}})
-	env, err = respondList(body, args{"detail": "detailed"}, nil, "messages")
+	env, err = respondList(body, listOptions{Detail: "detailed"}, nil, "messages")
 	if err != nil || !strings.Contains(strings.Join(env.Notes, " "), "clipped") {
 		t.Fatalf("missing clipping notice: %+v, %v", env, err)
 	}
@@ -113,7 +112,10 @@ func TestDetailedMessageTextAndClippingNotice(t *testing.T) {
 
 func TestAllToolSchemasResolveAndRejectWrongOutput(t *testing.T) {
 	for _, tool := range allTools() {
-		if _, err := resolveSchema(tool.inputSchema()); err != nil {
+		if tool.err != nil || tool.schema == nil || tool.register == nil {
+			t.Fatalf("%s missing typed registration: %v", tool.name, tool.err)
+		}
+		if _, err := tool.schema.Resolve(nil); err != nil {
 			t.Errorf("%s input schema: %v", tool.name, err)
 		}
 		validator, err := resolveSchema(outputSchema(tool.name))

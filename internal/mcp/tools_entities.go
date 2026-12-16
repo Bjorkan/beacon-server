@@ -13,27 +13,27 @@ import (
 )
 
 // nodeFor resolves the node argument, optionally narrowed by the area arguments.
-func nodeFor(ctx context.Context, s *service, a args) (*entity, *envelope, error) {
+func nodeFor(ctx context.Context, s *service, node, iata, region string) (*entity, *envelope, error) {
 	q := url.Values{}
-	if err := area(a, q, map[string]any{}); err != nil {
+	if err := area(iata, region, q, map[string]any{}); err != nil {
 		return nil, nil, err
 	}
 	if err := s.validateAreaQuery(ctx, q); err != nil {
 		return nil, nil, err
 	}
-	e, env, err := s.resolveNode(ctx, a.str("node"), q)
+	e, env, err := s.resolveNode(ctx, node, q)
 	return e, choice(env, "node"), err
 }
 
-func observerFor(ctx context.Context, s *service, a args) (*entity, *envelope, error) {
+func observerFor(ctx context.Context, s *service, observer, iata, region string) (*entity, *envelope, error) {
 	q := url.Values{}
-	if err := area(a, q, map[string]any{}); err != nil {
+	if err := area(iata, region, q, map[string]any{}); err != nil {
 		return nil, nil, err
 	}
 	if err := s.validateAreaQuery(ctx, q); err != nil {
 		return nil, nil, err
 	}
-	e, env, err := s.resolveObserver(ctx, a.str("observer"), q)
+	e, env, err := s.resolveObserver(ctx, observer, q)
 	return e, choice(env, "observer"), err
 }
 
@@ -105,86 +105,22 @@ func (s *service) packetLinks(hash string) map[string]any {
 	return links
 }
 
-var nodeArgs = with(areaArgs, argNode, argDetail)
-var observerArgs = with(areaArgs, argObserver, argDetail)
-
-// Optional numeric and boolean fields use pointers to distinguish absence
-// from explicit false or zero. typedTool removes null from their schemas.
-type searchNodesInput struct {
-	IATA        string `json:"iata,omitempty" jsonschema:"Comma-separated IATAs."`
-	Region      string `json:"region,omitempty" jsonschema:"Region slug."`
-	AreaMatch   string `json:"areaMatch,omitempty" jsonschema:"heard_in: historical hearing (default); located_in: advert coordinates inside borders, sparse pages. Requires area."`
-	HeardSince  string `json:"heardSince,omitempty" jsonschema:"heard_in only: last hearing within the selected area at or after this age or ISO timestamp."`
-	Name        string `json:"name,omitempty" jsonschema:"Partial, case-insensitive name."`
-	Type        string `json:"type,omitempty" jsonschema:"Node type."`
-	Scope       string `json:"scope,omitempty" jsonschema:"Exact scope name, e.g. #bc."`
-	Poller      *bool  `json:"poller,omitempty" jsonschema:"true for nodes that poll others, false for the rest."`
-	Sort        string `json:"sort,omitempty" jsonschema:"Default lastSeen. lastHeardInArea requires area and at most 50 candidates."`
-	Order       string `json:"order,omitempty" jsonschema:"Direction."`
-	Limit       *int   `json:"limit,omitempty" jsonschema:"Rows, 1-50."`
-	Cursor      string `json:"cursor,omitempty" jsonschema:"page.nextCursor; same filters."`
-	Detail      string `json:"detail,omitempty" jsonschema:"Concise or detailed."`
-	Fields      string `json:"fields,omitempty" jsonschema:"Comma-separated fields; identity retained."`
-	SummaryOnly *bool  `json:"summaryOnly,omitempty" jsonschema:"Omit rows, not a total count."`
-}
-
-func (in searchNodesInput) arguments() args {
-	return args{
-		"iata": in.IATA, "region": in.Region, "areaMatch": in.AreaMatch,
-		"heardSince": in.HeardSince, "name": in.Name, "type": in.Type,
-		"scope": in.Scope, "poller": in.Poller, "sort": in.Sort, "order": in.Order,
-		"limit": in.Limit, "cursor": in.Cursor, "detail": in.Detail,
-		"fields": in.Fields, "summaryOnly": in.SummaryOnly,
-	}
-}
-
-type searchObserversInput struct {
-	IATA              string `json:"iata,omitempty" jsonschema:"Comma-separated IATAs."`
-	Region            string `json:"region,omitempty" jsonschema:"Region slug."`
-	Name              string `json:"name,omitempty" jsonschema:"Partial, case-insensitive display name."`
-	Status            string `json:"status,omitempty" jsonschema:"Reported status."`
-	Type              string `json:"type,omitempty" jsonschema:"Exact observer software type, e.g. meshcoretomqtt. Types are open-ended."`
-	IncludeTypeFacets *bool  `json:"includeTypeFacets,omitempty" jsonschema:"Sample observer software types within the other filters (up to 50 rows, without type or cursor). Not a global count."`
-	Broker            string `json:"broker,omitempty" jsonschema:"MQTT broker name."`
-	Scope             string `json:"scope,omitempty" jsonschema:"Exact scope name, e.g. #bc."`
-	Limit             *int   `json:"limit,omitempty" jsonschema:"Rows, 1-50."`
-	Cursor            string `json:"cursor,omitempty" jsonschema:"page.nextCursor; same filters."`
-	Detail            string `json:"detail,omitempty" jsonschema:"Concise or detailed."`
-	Fields            string `json:"fields,omitempty" jsonschema:"Comma-separated fields; identity retained."`
-	SummaryOnly       *bool  `json:"summaryOnly,omitempty" jsonschema:"Omit rows, not a total count."`
-}
-
-func (in searchObserversInput) arguments() args {
-	return args{
-		"iata": in.IATA, "region": in.Region, "name": in.Name,
-		"status": in.Status, "type": in.Type, "includeTypeFacets": in.IncludeTypeFacets,
-		"broker": in.Broker, "scope": in.Scope, "limit": in.Limit,
-		"cursor": in.Cursor, "detail": in.Detail, "fields": in.Fields,
-		"summaryOnly": in.SummaryOnly,
-	}
-}
-
 func entityTools() []*tool {
 	return []*tool{
-		{
-			name: "beacon_find_entity", title: "Find a node or observer",
-			desc: "Find nodes/observers by name, UUID or key; return up to five candidates per kind.",
-			args: with(areaArgs,
-				arg{name: "query", kind: "string", required: true, desc: "Name (partial is fine), UUID, or public key or key prefix of at least 6 hex characters. Area filters narrow name/key lookup; UUID lookup is global."},
-				arg{name: "kind", kind: "string", enum: []string{"any", "node", "observer"}, desc: "What to look for. Default any."}),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				q, scope := url.Values{}, map[string]any{"query": a.str("query")}
-				if err := area(a, q, scope); err != nil {
+		newTool("beacon_find_entity", "Find a node or observer", "Find nodes/observers by name, UUID or key; return up to five candidates per kind.",
+			func(ctx context.Context, s *service, a *findEntityInput) (*envelope, error) {
+				q, scope := url.Values{}, map[string]any{"query": a.Query}
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
 				scope["effectiveQuery"] = q
-				kind := a.str("kind")
+				kind := a.Kind
 				out := map[string]any{}
 				total := 0
-				if id := a.str("query"); uuidSpec.MatchString(id) {
+				if id := a.Query; uuidSpec.MatchString(id) {
 					// The other tools fetch a UUID and find out; this one has to check for itself.
 					for label, path := range map[string]string{"nodes": "/nodes/", "observers": "/observers/"} {
 						if kind != "any" && kind != "" && kind+"s" != label {
@@ -229,43 +165,41 @@ func entityTools() []*tool {
 					total += len(list)
 				}
 				if kind != "observer" {
-					e, env, err := s.resolveNode(ctx, a.str("query"), q)
+					e, env, err := s.resolveNode(ctx, a.Query, q)
 					if err != nil {
 						return nil, err
 					}
 					collect("nodes", e, env)
 				}
 				if kind != "node" {
-					e, env, err := s.resolveObserver(ctx, a.str("query"), q)
+					e, env, err := s.resolveObserver(ctx, a.Query, q)
 					if err != nil {
 						return nil, err
 					}
 					collect("observers", e, env)
 				}
 				if total == 0 {
-					return &envelope{Status: "not_found", Scope: scope, Summary: "Nothing matches " + quote(a.str("query")) + "."}, nil
+					return &envelope{Status: "not_found", Scope: scope, Summary: "Nothing matches " + quote(a.Query) + "."}, nil
 				}
 				return &envelope{Data: out, Scope: scope, Notes: []string{untrustedNote},
 					Summary: strconv.Itoa(total) + " match(es). Pass an id to the other tools."}, nil
 			},
-		},
-		typedTool(&tool{
-			name: "beacon_search_nodes", title: "Search nodes",
-			desc: "Browse nodes by area, type, name, scope or poller role; page counts are not totals.",
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
-				if err := area(a, q, scope); err != nil {
+			enumConstraint("kind", []string{"any", "node", "observer"})),
+		newTool("beacon_search_nodes", "Search nodes", "Browse nodes by area, type, name, scope or poller role; page counts are not totals.",
+			func(ctx context.Context, s *service, a *searchNodesInput) (*envelope, error) {
+				q, scope := url.Values{"limit": {strconv.Itoa(valueOr(a.Limit, defaultLimit))}}, map[string]any{}
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
-				if err := applyCursor(a, q); err != nil {
+				if err := applyCursor(a.Cursor, q); err != nil {
 					return nil, err
 				}
-				setStr(a, q, "name", "name")
-				setStr(a, q, "type", "typeName")
-				setStr(a, q, "scope", "scope")
-				setStr(a, q, "sort", "sort")
-				setStr(a, q, "order", "order")
-				if v, ok := a.boolean("poller"); ok {
+				setStr(q, "name", a.Name)
+				setStr(q, "typeName", a.Type)
+				setStr(q, "scope", a.Scope)
+				setStr(q, "sort", a.Sort)
+				setStr(q, "order", a.Order)
+				if v, ok := optionalBool(a.Poller); ok {
 					q.Set("poller", strconv.FormatBool(v))
 				}
 				if err := s.validateAreaQuery(ctx, q); err != nil {
@@ -273,18 +207,15 @@ func entityTools() []*tool {
 				}
 				return s.searchNodesWithArea(ctx, a, q, scope)
 			},
-		}, searchNodesInput.arguments,
-			argLimit,
-			arg{name: "areaMatch", enum: []string{"heard_in", "located_in"}},
-			arg{name: "type", enum: []string{"companion", "repeater", "room_server", "sensor"}},
-			arg{name: "sort", enum: []string{"lastSeen", "name", "type", "neighbors", "lastHeardInArea"}},
-			arg{name: "order", enum: []string{"asc", "desc"}}),
-		{
-			name: "beacon_get_node", title: "Get a node",
-			desc: "Node identity, type, advertised location, last seen, clock, neighbors and polling.",
-			args: with(nodeArgs, arg{name: "neighborLimit", kind: "integer", min: 0, max: 50, desc: "Neighbors to include, 0-50. Default 10."}),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := nodeFor(ctx, s, a)
+			enumConstraint("areaMatch", []string{"heard_in", "located_in"}),
+			enumConstraint("type", []string{"companion", "repeater", "room_server", "sensor"}),
+			enumConstraint("sort", []string{"lastSeen", "name", "type", "neighbors", "lastHeardInArea"}),
+			enumConstraint("order", []string{"asc", "desc"}),
+			intConstraint("limit", 1, maxLimit),
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_get_node", "Get a node", "Node identity, type, advertised location, last seen, clock, neighbors and polling.",
+			func(ctx context.Context, s *service, a *getNodeInput) (*envelope, error) {
+				e, env, err := nodeFor(ctx, s, a.Node, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
@@ -292,7 +223,7 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, a.detailed())
+				sh, err := shape(raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
@@ -302,13 +233,13 @@ func entityTools() []*tool {
 				}
 				notes := []string{untrustedNote}
 				if list, ok := node["neighbors"].([]any); ok {
-					if max := a.integer("neighborLimit", 10); len(list) > max {
+					if max := valueOr(a.NeighborLimit, 10); len(list) > max {
 						node["neighbors"] = list[:max]
 						notes = append(notes, strconv.Itoa(len(list))+" neighbors are known; only the first "+strconv.Itoa(max)+" are shown.")
 					}
 				}
 				if polling, err := s.get(ctx, "/nodes/"+e.ID+"/polling", nil); err == nil {
-					if p, err := shape(polling, a.detailed()); err == nil && p.value != nil {
+					if p, err := shape(polling, detailed(a.Detail, "")); err == nil && p.value != nil {
 						node["polling"] = p.value
 					} else {
 						notes = append(notes, "Polling detail is unavailable; absence does not mean this node is not polled.")
@@ -320,46 +251,38 @@ func entityTools() []*tool {
 				return &envelope{Data: node, Scope: entityScope("node", &entity{ID: e.ID, Name: name}),
 					Links: s.nodeLinks(e.ID), Notes: notes, Summary: "Node " + quote(name) + "."}, nil
 			},
-		},
-		{
-			name: "beacon_get_node_activity", title: "Node activity history",
-			desc: "Hourly hearings of packets originated by a node, over a trailing window.",
-			args: with(nodeArgs, arg{name: "range", kind: "string", desc: "Trailing window from 1h to 720h, e.g. 24h or 168h. Default 24h."}),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := nodeFor(ctx, s, a)
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			intConstraint("neighborLimit", 0, 50),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_get_node_activity", "Node activity history", "Hourly hearings of packets originated by a node, over a trailing window.",
+			func(ctx context.Context, s *service, a *getNodeActivityInput) (*envelope, error) {
+				e, env, err := nodeFor(ctx, s, a.Node, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
 				q := url.Values{}
-				setStr(a, q, "range", "range")
+				setStr(q, "range", a.Range)
 				raw, err := s.get(ctx, "/nodes/"+e.ID+"/activity", q)
 				if err != nil {
 					return nil, err
 				}
-				return respondOne(raw, a, entityScope("node", e), "Hourly originated activity.")
+				return respondOne(raw, detailed(a.Detail, ""), entityScope("node", e), "Hourly originated activity.")
 			},
-		},
-		{
-			name: "beacon_get_node_telemetry", title: "Node telemetry history",
-			desc: "Battery, temperature, uptime and sensors for a polled node; missing is not zero.",
-			args: with(nodeArgs,
-				arg{name: "range", kind: "string", enum: []string{"24h", "72h", "168h", "720h"}, desc: "Window. Default 168h."},
-				arg{name: "interval", kind: "string", enum: []string{"1h", "6h", "24h"}, desc: "Bucket size. Defaults to fit the range."},
-				arg{name: "includeUntrusted", kind: "boolean", desc: "Also include readings from observers with no advert evidence for the node."},
-				arg{name: "metric", kind: "string", desc: "Return only this field, e.g. batteryMv, temperatureC or a sensor field such as humidityPct."},
-				arg{name: "sensorChannel", kind: "integer", min: 1, max: 255, desc: "Return only this sensor channel."}),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := nodeFor(ctx, s, a)
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_get_node_telemetry", "Node telemetry history", "Battery, temperature, uptime and sensors for a polled node; missing is not zero.",
+			func(ctx context.Context, s *service, a *getNodeTelemetryInput) (*envelope, error) {
+				e, env, err := nodeFor(ctx, s, a.Node, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
 				q := url.Values{}
-				setStr(a, q, "range", "range")
-				setStr(a, q, "interval", "interval")
-				if v, _ := a.boolean("includeUntrusted"); v {
+				setStr(q, "range", a.Range)
+				setStr(q, "interval", a.Interval)
+				if v, _ := optionalBool(a.IncludeUntrusted); v {
 					q.Set("include", "untrusted")
 				}
-				metric := a.str("metric")
+				metric := a.Metric
 				if metric != "" && !fieldName.MatchString(metric) {
 					return nil, errInvalid("metric must be a field name such as batteryMv or humidityPct.")
 				}
@@ -367,50 +290,50 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				env, err = respondOne(raw, a, entityScope("node", e), "Telemetry history.")
-				if err != nil || (metric == "" && !a.has("sensorChannel")) {
+				env, err = respondOne(raw, detailed(a.Detail, ""), entityScope("node", e), "Telemetry history.")
+				if err != nil || (metric == "" && a.SensorChannel == nil) {
 					return env, err
 				}
-				data, found := pickTelemetry(env.Data, metric, a.integer("sensorChannel", 0))
+				data, found := pickTelemetry(env.Data, metric, valueOr(a.SensorChannel, 0))
 				env.Data = data
 				if metric != "" {
 					env.Scope["metric"] = metric
 				}
-				if a.has("sensorChannel") {
-					env.Scope["sensorChannel"] = a.integer("sensorChannel", 0)
+				if a.SensorChannel != nil {
+					env.Scope["sensorChannel"] = valueOr(a.SensorChannel, 0)
 				}
 				if !found {
 					env.Notes = append(env.Notes, "No reading in this window carried that field or channel. That means not reported, not zero.")
 				}
 				return env, nil
 			},
-		},
-		{
-			name: "beacon_list_node_packets", title: "Packets from a node",
-			desc: "Recent observations of packets originated by a node, newest first.",
-			args: with(nodeArgs, argLimit, argCursor),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := nodeFor(ctx, s, a)
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			enumConstraint("range", []string{"24h", "72h", "168h", "720h"}),
+			enumConstraint("interval", []string{"1h", "6h", "24h"}),
+			intConstraint("sensorChannel", 1, 255),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_list_node_packets", "Packets from a node", "Recent observations of packets originated by a node, newest first.",
+			func(ctx context.Context, s *service, a *listNodePacketsInput) (*envelope, error) {
+				e, env, err := nodeFor(ctx, s, a.Node, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
-				q := url.Values{"limit": {strconv.Itoa(a.limit())}}
-				if err := applyCursor(a, q); err != nil {
+				q := url.Values{"limit": {strconv.Itoa(valueOr(a.Limit, defaultLimit))}}
+				if err := applyCursor(a.Cursor, q); err != nil {
 					return nil, err
 				}
 				raw, err := s.get(ctx, "/nodes/"+e.ID+"/observations", q)
 				if err != nil {
 					return nil, err
 				}
-				return respondList(raw, a, entityScope("node", e), "observation(s)")
+				return respondList(raw, listOptions{Limit: a.Limit, Detail: a.Detail}, entityScope("node", e), "observation(s)")
 			},
-		},
-		{
-			name: "beacon_get_polling_status", title: "Polling status of a node",
-			desc: "Assigned poller, standbys, foreign pollers and targets; read-only status.",
-			args: nodeArgs,
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := nodeFor(ctx, s, a)
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			intConstraint("limit", 1, maxLimit),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_get_polling_status", "Polling status of a node", "Assigned poller, standbys, foreign pollers and targets; read-only status.",
+			func(ctx context.Context, s *service, a *getPollingStatusInput) (*envelope, error) {
+				e, env, err := nodeFor(ctx, s, a.Node, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
@@ -420,7 +343,7 @@ func entityTools() []*tool {
 					if err != nil {
 						return nil, err
 					}
-					sh, err := shape(raw, a.detailed())
+					sh, err := shape(raw, detailed(a.Detail, ""))
 					if err != nil {
 						return nil, err
 					}
@@ -429,14 +352,12 @@ func entityTools() []*tool {
 				return &envelope{Data: out, Scope: entityScope("node", e), Notes: []string{untrustedNote},
 					Summary: "Polling status. polled=true means a reading was stored at some point, not that polling works now."}, nil
 			},
-		},
-		{
-			name: "beacon_list_latest_telemetry", title: "Latest telemetry of polled nodes",
-			desc: "Latest battery and temperature readings of polled nodes in an area.",
-			args: with(areaArgs, argLimit, argDetail),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_list_latest_telemetry", "Latest telemetry of polled nodes", "Latest battery and temperature readings of polled nodes in an area.",
+			func(ctx context.Context, s *service, a *listLatestTelemetryInput) (*envelope, error) {
 				q, scope := url.Values{}, map[string]any{}
-				if err := area(a, q, scope); err != nil {
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
 				if err := s.validateAreaQuery(ctx, q); err != nil {
@@ -447,34 +368,35 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, a.detailed())
+				sh, err := shape(raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
 				m, _ := sh.value.(map[string]any)
-				items, page := truncateList(m["items"], a.limit())
+				items, page := truncateList(m["items"], valueOr(a.Limit, defaultLimit))
 				env := &envelope{Data: items, Page: page, Scope: scope, Notes: []string{untrustedNote},
 					Summary: strconv.Itoa(count(items)) + " polled node(s)."}
 				if page != nil {
-					env.Summary = strconv.Itoa(count(m["items"])) + " polled node(s); showing the first " + strconv.Itoa(a.limit()) + ". Narrow the area to see the rest."
+					env.Summary = strconv.Itoa(count(m["items"])) + " polled node(s); showing the first " + strconv.Itoa(valueOr(a.Limit, defaultLimit)) + ". Narrow the area to see the rest."
 				}
 				return env, nil
 			},
-		},
-		typedTool(&tool{
-			name: "beacon_search_observers", title: "Search observers",
-			desc: "Browse observers by area, status, type, broker, name or scope; status is last reported.",
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
-				if err := area(a, q, scope); err != nil {
+			intConstraint("limit", 1, maxLimit),
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_search_observers", "Search observers", "Browse observers by area, status, type, broker, name or scope; status is last reported.",
+			func(ctx context.Context, s *service, a *searchObserversInput) (*envelope, error) {
+				q, scope := url.Values{"limit": {strconv.Itoa(valueOr(a.Limit, defaultLimit))}}, map[string]any{}
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
-				if err := applyCursor(a, q); err != nil {
+				if err := applyCursor(a.Cursor, q); err != nil {
 					return nil, err
 				}
-				for _, n := range []string{"name", "status", "type", "broker", "scope"} {
-					setStr(a, q, n, n)
-				}
+				setStr(q, "name", a.Name)
+				setStr(q, "status", a.Status)
+				setStr(q, "type", a.Type)
+				setStr(q, "broker", a.Broker)
+				setStr(q, "scope", a.Scope)
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
@@ -483,24 +405,21 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				env, err := respondList(raw, a, scope, "observer(s)")
+				env, err := respondList(raw, listOptions{Limit: a.Limit, Detail: a.Detail, Fields: a.Fields}, scope, "observer(s)")
 				if err != nil {
 					return nil, err
 				}
-				if want, _ := a.boolean("includeTypeFacets"); want {
+				if want, _ := optionalBool(a.IncludeTypeFacets); want {
 					s.addObserverTypeFacets(ctx, env, q)
 				}
 				return env, nil
 			},
-		}, searchObserversInput.arguments,
-			argLimit,
-			arg{name: "status", enum: []string{"online", "offline"}}),
-		{
-			name: "beacon_get_observer", title: "Get an observer",
-			desc: "Observer identity, area, status, radio settings, firmware, brokers, battery and uptime.",
-			args: observerArgs,
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := observerFor(ctx, s, a)
+			enumConstraint("status", []string{"online", "offline"}),
+			intConstraint("limit", 1, maxLimit),
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_get_observer", "Get an observer", "Observer identity, area, status, radio settings, firmware, brokers, battery and uptime.",
+			func(ctx context.Context, s *service, a *getObserverInput) (*envelope, error) {
+				e, env, err := observerFor(ctx, s, a.Observer, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
@@ -508,7 +427,7 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				env, err = respondOne(raw, a, entityScope("observer", e), "Observer details. status is as last reported.")
+				env, err = respondOne(raw, detailed(a.Detail, ""), entityScope("observer", e), "Observer details. status is as last reported.")
 				if err != nil {
 					return nil, err
 				}
@@ -517,23 +436,18 @@ func entityTools() []*tool {
 				}
 				return env, nil
 			},
-		},
-		{
-			name: "beacon_get_observer_activity", title: "Observer activity history",
-			desc: "Observer heard-activity history for a trailing window.",
-			args: with(observerArgs,
-				arg{name: "range", kind: "string", desc: "Trailing window up to 720h, e.g. 24h. Default 24h. At most 48h when interval is under 1h."},
-				arg{name: "interval", kind: "string", enum: []string{"5m", "15m", "1h", "6h", "24h"}, desc: "Bucket size. Default 15m."},
-				argUntil),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := observerFor(ctx, s, a)
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_get_observer_activity", "Observer activity history", "Observer heard-activity history for a trailing window.",
+			func(ctx context.Context, s *service, a *getObserverActivityInput) (*envelope, error) {
+				e, env, err := observerFor(ctx, s, a.Observer, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
 				q := url.Values{}
-				setStr(a, q, "range", "range")
-				setStr(a, q, "interval", "interval")
-				if v := a.str("until"); v != "" {
+				setStr(q, "range", a.Range)
+				setStr(q, "interval", a.Interval)
+				if v := a.Until; v != "" {
 					ms, err := parseWhen("until", v, time.Now())
 					if err != nil {
 						return nil, err
@@ -544,28 +458,25 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return respondOne(raw, a, entityScope("observer", e), "Heard-activity history.")
+				return respondOne(raw, detailed(a.Detail, ""), entityScope("observer", e), "Heard-activity history.")
 			},
-		},
-		{
-			name: "beacon_get_observer_telemetry", title: "Observer telemetry history",
-			desc: "Observer battery, uptime, airtime and noise floor; readings can be stale or partial.",
-			args: with(observerArgs,
-				arg{name: "range", kind: "string", desc: "Trailing window, e.g. 24h or 168h. Default 24h."},
-				arg{name: "interval", kind: "string", enum: []string{"1h", "6h", "24h"}, desc: "1h (default) returns stored snapshots; 6h and 24h return buckets."}),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := observerFor(ctx, s, a)
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			enumConstraint("interval", []string{"5m", "15m", "1h", "6h", "24h"}),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_get_observer_telemetry", "Observer telemetry history", "Observer battery, uptime, airtime and noise floor; readings can be stale or partial.",
+			func(ctx context.Context, s *service, a *getObserverTelemetryInput) (*envelope, error) {
+				e, env, err := observerFor(ctx, s, a.Observer, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
 				q := url.Values{}
-				setStr(a, q, "range", "range")
-				setStr(a, q, "interval", "interval")
+				setStr(q, "range", a.Range)
+				setStr(q, "interval", a.Interval)
 				raw, err := s.get(ctx, "/observers/"+e.ID+"/telemetry", q)
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, a.detailed())
+				sh, err := shape(raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
@@ -582,19 +493,18 @@ func entityTools() []*tool {
 				}
 				return &envelope{Data: data, Scope: entityScope("observer", e), Notes: notes, Summary: "Telemetry history."}, nil
 			},
-		},
-		{
-			name: "beacon_diagnose_node", title: "Diagnose a node",
-			desc: "Node details, activity (24h/7d), polling and latest hourly telemetry for diagnosis.",
-			args: with(areaArgs, argNode, arg{name: "range", kind: "string", enum: []string{"24h", "168h"}, desc: "Activity window. Default 24h."}),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				e, env, err := nodeFor(ctx, s, a)
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			enumConstraint("interval", []string{"1h", "6h", "24h"}),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
+		newTool("beacon_diagnose_node", "Diagnose a node", "Node details, activity (24h/7d), polling and latest hourly telemetry for diagnosis.",
+			func(ctx context.Context, s *service, a *diagnoseNodeInput) (*envelope, error) {
+				e, env, err := nodeFor(ctx, s, a.Node, a.IATA, a.Region)
 				if e == nil {
 					return env, err
 				}
 				out := map[string]any{}
 				notes := []string{untrustedNote}
-				rng := a.str("range")
+				rng := a.Range
 				if rng == "" {
 					rng = "24h"
 				}
@@ -640,7 +550,8 @@ func entityTools() []*tool {
 				return &envelope{Data: out, Scope: entityScope("node", &entity{ID: e.ID, Name: name}), Links: s.nodeLinks(e.ID), Notes: notes,
 					Summary: "Health snapshot for " + quote(name) + ". Compare lastSeen and the activity summary with the current time to judge whether it is up."}, nil
 			},
-		},
+			enumConstraint("range", []string{"24h", "168h"}),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
 	}
 }
 
@@ -669,8 +580,8 @@ func trimDiagnosis(key string, v any) any {
 	return m
 }
 
-func setStr(a args, q url.Values, argName, param string) {
-	if v := a.str(argName); v != "" {
-		q.Set(param, v)
+func setStr(q url.Values, param, value string) {
+	if value != "" {
+		q.Set(param, value)
 	}
 }

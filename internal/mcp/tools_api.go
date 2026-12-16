@@ -9,17 +9,10 @@ import (
 	"strings"
 )
 
-type listOperationsInput struct {
-	Group     string `json:"group,omitempty" jsonschema:"Only operations in this group, e.g. nodes, stats or routes."`
-	Operation string `json:"operation,omitempty" jsonschema:"An operation ID, to see its parameters. Takes precedence over group when both are given."`
-}
-
 func apiTools() []*tool {
-	list := typedTool(&tool{
-		name: "beacon_list_operations", title: "List API operations",
-		desc: "List public read operation IDs or inspect one operation's parameters.",
-		run: func(_ context.Context, s *service, a args) (*envelope, error) {
-			if id := a.str("operation"); id != "" {
+	list := newTool("beacon_list_operations", "List API operations", "List public read operation IDs or inspect one operation's parameters.",
+		func(_ context.Context, s *service, a *listOperationsInput) (*envelope, error) {
+			if id := a.Operation; id != "" {
 				op, ok := s.ops[id]
 				if !ok {
 					return &envelope{Status: "not_found", Summary: "There is no operation " + quote(id) + ". Call beacon_list_operations with no arguments to see them."}, nil
@@ -39,7 +32,7 @@ func apiTools() []*tool {
 				}
 				return &envelope{Data: copyOp, Summary: op.ID + ": " + op.Summary}, nil
 			}
-			group := strings.ToLower(a.str("group"))
+			group := strings.ToLower(a.Group)
 			rows := []map[string]any{}
 			for _, id := range sortedOperationIDs(s.ops) {
 				if group != "" && !strings.HasPrefix(id, group+".") {
@@ -51,22 +44,20 @@ func apiTools() []*tool {
 				return &envelope{Status: "not_found", Summary: "No operations in group " + quote(group) + "."}, nil
 			}
 			return &envelope{Data: rows, Summary: strconv.Itoa(len(rows)) + " operation(s). Pass one as operation to see its parameters."}, nil
-		},
-	}, func(in listOperationsInput) args { return args{"group": in.Group, "operation": in.Operation} })
+		})
 	// call_operation takes a free-form object, so it declares its own schema.
-	call := &tool{
-		name: "beacon_call_operation", title: "Call an API operation",
-		desc: "Sanitized REST representation: epoch-ms, clipped strings and at most 50 list rows; see beacon_list_operations.",
-		args: []arg{
-			{name: "operation", kind: "string", required: true, desc: "Operation ID from beacon_list_operations, e.g. nodes.neighbors."},
-			{name: "parameters", kind: "object", desc: "The operation's path and query parameters by name."},
-		},
-		run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-			op, ok := s.ops[a.str("operation")]
+	call := newTool("beacon_call_operation", "Call an API operation", "Sanitized REST representation: epoch-ms, clipped strings and at most 50 list rows; see beacon_list_operations.",
+		func(ctx context.Context, s *service, a *callOperationInput) (*envelope, error) {
+			op, ok := s.ops[a.Operation]
 			if !ok {
-				return &envelope{Status: "not_found", Summary: "There is no operation " + quote(a.str("operation")) + ". Call beacon_list_operations to see them."}, nil
+				return &envelope{Status: "not_found", Summary: "There is no operation " + quote(a.Operation) + ". Call beacon_list_operations to see them."}, nil
 			}
-			params, _ := a["parameters"].(map[string]any)
+			params := map[string]any{}
+			if len(a.Parameters) != 0 {
+				if err := decodeArguments(a.Parameters, &params); err != nil {
+					return nil, errInvalid("parameters must be an object.")
+				}
+			}
 			path, query, err := op.build(params)
 			if err != nil {
 				return nil, err
@@ -128,7 +119,6 @@ func apiTools() []*tool {
 			env.Data = data
 			env.Notes = sh.appendNotes(env.Notes)
 			return env, nil
-		},
-	}
+		})
 	return []*tool{list, call}
 }

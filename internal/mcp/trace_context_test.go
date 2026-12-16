@@ -34,11 +34,9 @@ func TestTraceContext(t *testing.T) {
 
 func TestRoutingHeaderAnnotations(t *testing.T) {
 	for _, tool := range allTools() {
-		properties := tool.inputSchema()["properties"].(map[string]any)
-		for name, property := range properties {
-			p := property.(map[string]any)
-			_, annotated := p["x-mcp-header"]
-			want := p["type"] == "string" && (name == "iata" || name == "region" || name == "operation")
+		for name, property := range tool.schema.Properties {
+			_, annotated := property.Extra["x-mcp-header"]
+			want := property.Type == "string" && (name == "iata" || name == "region" || name == "operation")
 			if annotated != want {
 				t.Fatalf("%s.%s: header annotation = %v, want %v", tool.name, name, annotated, want)
 			}

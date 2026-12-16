@@ -115,17 +115,17 @@ func lastHeardInArea(row map[string]any, selected map[string]bool) int64 {
 // Filtering uses the original REST page, not an already truncated result.
 // located_in deliberately scans global candidates, including nodes never heard
 // in the selected area. A sparse page is not evidence that no nodes exist.
-func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values, scope map[string]any) (*envelope, error) {
-	mode := orDefault(a.str("areaMatch"), "heard_in")
+func (s *service) searchNodesWithArea(ctx context.Context, a *searchNodesInput, q url.Values, scope map[string]any) (*envelope, error) {
+	mode := orDefault(a.AreaMatch, "heard_in")
 	selectedArea := q.Get("iatas") != "" || q.Get("region") != ""
-	localSort := a.str("sort") == "lastHeardInArea"
-	if !selectedArea && (mode == "located_in" || localSort || a.has("heardSince")) {
+	localSort := a.Sort == "lastHeardInArea"
+	if !selectedArea && (mode == "located_in" || localSort || a.HeardSince != "") {
 		return nil, errInvalid("areaMatch=located_in, heardSince and lastHeardInArea require iata or region.")
 	}
-	if mode == "located_in" && (a.has("heardSince") || localSort) {
+	if mode == "located_in" && (a.HeardSince != "" || localSort) {
 		return nil, errInvalid("heardSince and lastHeardInArea sorting require areaMatch=heard_in.")
 	}
-	if localSort && a.has("cursor") {
+	if localSort && a.Cursor != "" {
 		return nil, errInvalid("lastHeardInArea sorting requires a complete candidate set, without cursor.")
 	}
 	codes, err := s.selectedAreaCodes(ctx, q)
@@ -152,8 +152,8 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 		scope["locationSource"] = "advert_coordinates_within_configured_geojson"
 	}
 	var since int64
-	if a.has("heardSince") {
-		since, err = parseWhen("heardSince", a.str("heardSince"), time.Now())
+	if a.HeardSince != "" {
+		since, err = parseWhen("heardSince", a.HeardSince, time.Now())
 		if err != nil {
 			return nil, err
 		}
@@ -165,7 +165,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 		q.Del("order")
 		q.Set("limit", fmt.Sprint(maxLimit))
 		scope["sort"] = "lastHeardInArea"
-		scope["order"] = orDefault(a.str("order"), "desc")
+		scope["order"] = orDefault(a.Order, "desc")
 	}
 	scope["effectiveQuery"] = q
 	raw, err := s.get(ctx, "/nodes", q)
@@ -173,7 +173,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 		return nil, err
 	}
 	if !selectedArea {
-		return respondList(raw, a, scope, "node(s)")
+		return respondList(raw, listOptions{Limit: a.Limit, Detail: a.Detail, Fields: a.Fields}, scope, "node(s)")
 	}
 	// Keep numeric timestamps until membership and ranking are computed.
 	// When local filtering creates sparse pages, spend at most three candidate
@@ -182,7 +182,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	for _, code := range codes {
 		selected[code] = true
 	}
-	kept := make([]any, 0, a.limit())
+	kept := make([]any, 0, valueOr(a.Limit, defaultLimit))
 	unknown, scanned, pages := 0, 0, 0
 	textModified := false
 	var page *pageInfo
@@ -226,38 +226,38 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 					continue
 				}
 				row["locationMatch"] = "inside_configured_border"
-			} else if a.has("heardSince") && (latest == 0 || latest < since) {
+			} else if a.HeardSince != "" && (latest == 0 || latest < since) {
 				continue
 			}
 			kept = append(kept, row)
 		}
-		localFilter := mode == "located_in" || a.has("heardSince")
-		if localFilter && !localSort && len(kept) > a.limit() {
+		localFilter := mode == "located_in" || a.HeardSince != ""
+		if localFilter && !localSort && len(kept) > valueOr(a.Limit, defaultLimit) {
 			return nil, &callError{Code: codeInternal, Message: "Node search exceeded the requested page size; no cursor was advanced."}
 		}
 		if !localFilter || localSort || !page.HasMore {
 			break
 		}
-		if page.NextCursor == "" || seenCursors[page.NextCursor] || page.NextCursor == a.str("cursor") {
+		if page.NextCursor == "" || seenCursors[page.NextCursor] || page.NextCursor == a.Cursor {
 			return nil, &callError{Code: codeInternal, Message: "Node search did not return a progressing continuation."}
 		}
 		seenCursors[page.NextCursor] = true
-		if len(kept) >= a.limit() || pages >= 3 || budgetFrom(ctx).remainingReads() == 0 || ctx.Err() != nil {
+		if len(kept) >= valueOr(a.Limit, defaultLimit) || pages >= 3 || budgetFrom(ctx).remainingReads() == 0 || ctx.Err() != nil {
 			break
 		}
 		query.Del("cursor")
 		query.Del("pageCursor")
-		if err := applyCursor(args{"cursor": page.NextCursor}, query); err != nil {
+		if err := applyCursor(page.NextCursor, query); err != nil {
 			return nil, err
 		}
-		query.Set("limit", fmt.Sprint(a.limit()-len(kept)))
+		query.Set("limit", fmt.Sprint(valueOr(a.Limit, defaultLimit)-len(kept)))
 		raw, err = s.get(ctx, "/nodes", query)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if localSort {
-		asc := a.str("order") == "asc"
+		asc := a.Order == "asc"
 		sort.SliceStable(kept, func(i, j int) bool {
 			x, y := kept[i].(map[string]any), kept[j].(map[string]any)
 			l, r := lastHeardInArea(x, selected), lastHeardInArea(y, selected)
@@ -277,8 +277,8 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 		})
 		total := len(kept)
 		page.TotalCount = &total
-		if total > a.limit() {
-			kept = kept[:a.limit()]
+		if total > valueOr(a.Limit, defaultLimit) {
+			kept = kept[:valueOr(a.Limit, defaultLimit)]
 			page.Truncated = true
 		}
 	}
@@ -295,7 +295,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 		scope["rankingScope"] = "complete_bounded_candidate_set"
 	}
 	final := shaped{userText: true, textModified: textModified}
-	data := final.walk("", kept, a.detailed())
+	data := final.walk("", kept, detailed(a.Detail, a.Fields))
 	env := &envelope{Data: data, Page: page, Scope: scope,
 		Summary: fmt.Sprintf("%d matching node(s) from %d candidate rows. Area match: %s.", n, scanned, mode),
 		Notes:   final.appendNotes([]string{"Advertised positions are self-reported, not independently verified. Historical hearing is not physical placement."})}

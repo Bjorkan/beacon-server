@@ -4,11 +4,14 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
-	"strings"
+	"maps"
+	"reflect"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -18,36 +21,69 @@ import (
 	"github.com/MeshCore-Beacon/beacon-server/internal/metrics"
 )
 
-// typedRegistration carries the schema inferred from a Go struct and the
-// generic registration closure. It lets tools migrate without rewriting
-// the remaining Beacon domain handlers or introducing a second registry.
-type typedRegistration struct {
-	schema   map[string]any
+// tool holds discovery metadata and one generic SDK registration closure.
+// There is no second untyped tool handler or hand-written input schema.
+type tool struct {
+	name     string
+	title    string
+	desc     string
+	schema   *jsonschema.Schema
 	err      error
-	register func(*service, *tool, *sdk.Tool)
+	register func(*service, *sdk.Tool)
 }
 
-func typedTool[In any](t *tool, convert func(In) args, constraints ...arg) *tool {
-	schema, err := jsonschema.For[In](nil)
-	reg := &typedRegistration{err: err}
-	t.typed = reg
+func (t *tool) hasArg(name string) bool {
+	if t.schema == nil {
+		return false
+	}
+	_, ok := t.schema.Properties[name]
+	return ok
+}
+
+// Only constraints not expressible in a Go field type are applied here.
+// Property names, types, descriptions and required fields are SDK-inferred.
+type schemaConstraint struct {
+	name     string
+	enum     []string
+	min, max *float64
+}
+
+func enumConstraint(name string, values []string) schemaConstraint {
+	return schemaConstraint{name: name, enum: values}
+}
+
+func intConstraint(name string, min, max int) schemaConstraint {
+	return schemaConstraint{name: name, min: ptr(float64(min)), max: ptr(float64(max))}
+}
+
+type normalizedInput interface {
+	normalize() error
+}
+
+func newTool[In normalizedInput](name, title, description string, run func(context.Context, *service, In) (*envelope, error), constraints ...schemaConstraint) *tool {
+	t := &tool{name: name, title: title, desc: description}
+	// The dynamic REST operation is intentionally a free-form JSON object.
+	// Keep its raw JSON until REST parameter validation so integers stay exact.
+	schema, err := jsonschema.ForType(reflect.TypeFor[In]().Elem(), &jsonschema.ForOptions{
+		TypeSchemas: map[reflect.Type]*jsonschema.Schema{
+			reflect.TypeFor[json.RawMessage](): {Type: "object", MaxProperties: ptr(40)},
+		},
+	})
 	if err != nil {
+		t.err = err
 		return t
 	}
-	// The SDK's inference supports types, required fields and descriptions.
-	// Retain the existing public string bounds and routing annotations.
+	t.schema = schema
 	for name, property := range schema.Properties {
-		// Optional pointers track presence; the public schema still rejects null.
+		// Pointers model omission, not explicit null.
 		if len(property.Types) == 2 && property.Types[0] == "null" {
 			property.Type, property.Types = property.Types[1], nil
 		}
-		if property.Type != "string" {
-			continue
-		}
-		if name == "detail" {
-			property.Enum = []any{"concise", "detailed"}
-		} else {
-			max := (arg{name: name}).maxLen()
+		if property.Type == "string" {
+			max := 256
+			if name == "cursor" {
+				max = maxCursorLen
+			}
 			property.MaxLength = &max
 		}
 		switch name {
@@ -62,7 +98,7 @@ func typedTool[In any](t *tool, convert func(In) args, constraints ...arg) *tool
 	for _, constraint := range constraints {
 		property := schema.Properties[constraint.name]
 		if property == nil {
-			reg.err = errors.New("constraint references a missing input field: " + constraint.name)
+			t.err = fmt.Errorf("constraint references unknown input %s", constraint.name)
 			return t
 		}
 		if len(constraint.enum) != 0 {
@@ -72,71 +108,148 @@ func typedTool[In any](t *tool, convert func(In) args, constraints ...arg) *tool
 			}
 			property.MaxLength = nil
 		}
-		if constraint.min != 0 || constraint.max != 0 {
-			minimum := float64(constraint.min)
-			property.Minimum = &minimum
-			if constraint.max != 0 {
-				maximum := float64(constraint.max)
-				property.Maximum = &maximum
+		property.Minimum, property.Maximum = constraint.min, constraint.max
+	}
+	t.register = func(s *service, definition *sdk.Tool) {
+		sdk.AddTool(s.server, definition, func(ctx context.Context, req *sdk.CallToolRequest, input In) (*sdk.CallToolResult, any, error) {
+			res := callTypedTool(ctx, s, t, req, input, run)
+			if res.IsError || len(res.InputRequests) != 0 {
+				return res, nil, nil
 			}
-		}
-	}
-	body, err := json.Marshal(schema)
-	if err == nil {
-		err = json.Unmarshal(body, &reg.schema)
-	}
-	reg.err = err
-	reg.register = func(s *service, t *tool, definition *sdk.Tool) {
-		registerSDK(s, t, definition, convert)
+			// Retain the bounded JSON and any resource link. The SDK validates
+			// the output and creates the normal text fallback.
+			body := res.StructuredContent
+			res.StructuredContent = nil
+			if len(res.Content) == 1 {
+				res.Content = nil
+			}
+			return res, body, nil
+		})
 	}
 	return t
 }
 
-func registerSDK[In any](s *service, t *tool, definition *sdk.Tool, convert func(In) args) {
-	sdk.AddTool(s.server, definition, func(ctx context.Context, req *sdk.CallToolRequest, in In) (*sdk.CallToolResult, any, error) {
-		var normalized args
-		if convert != nil {
-			normalized = convert(in)
-			// Empty optional strings are absent, matching the existing tools.
-			for key, value := range normalized {
-				switch v := value.(type) {
-				case string:
-					if text := strings.TrimSpace(v); text == "" {
-						delete(normalized, key)
-					} else {
-						normalized[key] = text
-					}
-				case *int:
-					if v == nil {
-						delete(normalized, key)
-					} else {
-						normalized[key] = *v
-					}
-				case *bool:
-					if v == nil {
-						delete(normalized, key)
-					} else {
-						normalized[key] = *v
-					}
-				}
+// Keep the exact-number guard on the original JSON. The SDK may normalize
+// decimal integer spellings before decoding them into Go fields.
+func checkExactInput(t *tool, raw json.RawMessage) error {
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil
+	}
+	var values wireArgs
+	if err := json.Unmarshal(raw, &values); err != nil {
+		return errInvalid("Arguments must be an object.")
+	}
+	for name, value := range values {
+		if property := t.schema.Properties[name]; property != nil && property.Type == "integer" {
+			n, ok := exactInteger(json.Number(value))
+			if !ok || int64(int(n)) != n {
+				return errInvalid("%s must be a whole number within the safe integer range.", name)
 			}
 		}
-		res := s.callTool(ctx, t, req, normalized)
-		// The SDK handles input-required results and isError results without
-		// validating a success output. Retain the explicit error envelope.
-		if res.IsError || len(res.InputRequests) != 0 {
-			return res, nil, nil
+	}
+	return nil
+}
+
+func callTypedTool[In normalizedInput](ctx context.Context, s *service, t *tool, req *sdk.CallToolRequest, input In, run func(context.Context, *service, In) (*envelope, error)) *sdk.CallToolResult {
+	if s.cfg.Progress {
+		ctx = withToolProgress(ctx, req)
+	}
+	c := caller{name: "public"}
+	if req.Extra != nil {
+		c = callerFrom(req.Extra.Header)
+	}
+	ctx, cancel := withBudget(ctx, c)
+	defer cancel()
+	if err := checkExactInput(t, req.Params.Arguments); err != nil {
+		return toolError(t, err)
+	}
+	if err := input.normalize(); err != nil {
+		return toolError(t, err)
+	}
+	original, err := canonicalInput(input)
+	if err != nil {
+		return toolError(t, err)
+	}
+	effective := maps.Clone(original)
+	env, err := s.applyChoice(t, req, effective)
+	if err != nil {
+		return toolError(t, err)
+	}
+	if env != nil {
+		return toResult(env)
+	}
+	if _, err := projectionFields(effective.str("fields"), effective.boolean("summaryOnly")); err != nil {
+		return toolError(t, err)
+	}
+	continuation, err := prepareContinuation(t, effective, time.Now(), original)
+	if err != nil {
+		return toolError(t, err)
+	}
+	// Only a pinned continuation or a signed choice requires changing the
+	// SDK-decoded input. Ordinary handlers receive that typed input directly.
+	if !maps.EqualFunc(original, effective, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+		body, err := json.Marshal(effective)
+		if err != nil {
+			return toolError(t, err)
 		}
-		// Reuse the already bounded JSON rather than decoding numbers to
-		// float64. SDK validates and serializes the final structured content.
-		body := res.StructuredContent
-		res.StructuredContent = nil
-		if len(res.Content) == 1 {
-			// SDK supplies the serialized text fallback automatically.
-			res.Content = nil
+		if err := json.Unmarshal(body, &input); err != nil {
+			return toolError(t, err)
 		}
-		return res, body, nil
-	})
+	}
+	leave, ok := s.gate.enter(c.client)
+	if !ok {
+		return toolError(t, &callError{Code: codeExhausted, Message: "Too many requests are running. Retry in a moment.", RetryAfter: 2})
+	}
+	defer leave()
+	ctx = context.WithValue(ctx, continuationKey{}, &continuation)
+	env, err = run(ctx, s, input)
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			err = &callError{Code: codeDeadlineExceeded, Message: "This took too long. Ask for a shorter time range or a smaller area."}
+		}
+		return toolError(t, err)
+	}
+	if env == nil {
+		return toolError(t, &callError{Code: codeInternal, Message: "The server returned no tool result."})
+	}
+	if env.Status == "" {
+		env.Status = "ok"
+	}
+	if t.name != "beacon_call_operation" {
+		env.Data = normalizeToolTimes("", env.Data)
+		normalizeToolTimes("", env.Candidates)
+		normalizeToolTimes("", env.Scope)
+	}
+	if env.Status == "ok" {
+		if scope := effective.str("scope"); scope != "" && effective.str("cursor") == "" && !effective.has("afterObservationId") && !effective.has("afterId") {
+			s.suggestScope(ctx, env, scope)
+		}
+		if err := projectRows(env, effective.str("fields"), effective.boolean("summaryOnly")); err != nil {
+			return toolError(t, err)
+		}
+	}
+	if err := continuation.finish(env); err != nil {
+		return toolError(t, err)
+	}
+	if ask := s.askWhich(t, env, req, original, effective); ask != nil {
+		return ask
+	}
+	return toResult(env)
+}
+
+func toolError(t *tool, err error) *sdk.CallToolResult {
+	var ce *callError
+	if !errors.As(err, &ce) {
+		ce = &callError{Code: codeInternal, Message: "The server could not answer this request."}
+		if errors.Is(err, context.DeadlineExceeded) {
+			ce = &callError{Code: codeDeadlineExceeded, Message: "This took too long. Ask for a shorter time range or a smaller area."}
+		}
+		slog.Error("mcp: tool failed", "component", "mcp", "tool", t.name, "error", err)
+	}
+	if ce.Code == codeNotFound {
+		return toResult(&envelope{Status: "not_found", Summary: ce.Message, Reason: ce.Reason})
+	}
+	return toResult(&envelope{Status: "error", Error: ce})
 }
 
 // toolCallMiddleware translates SDK validation failures to Beacon's existing

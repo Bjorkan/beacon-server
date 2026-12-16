@@ -751,21 +751,9 @@ func TestSignedChoiceUsesPresentedIDsAndOriginalArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &service{choices: signer}
-	var target *tool
-	for _, candidate := range allTools() {
-		if candidate.name == "beacon_get_node" {
-			target = candidate
-			break
-		}
-	}
-	if target == nil {
-		t.Fatal("missing node tool")
-	}
+	target := testTool(t, "beacon_get_node")
 	raw := json.RawMessage(`{"node":"ridge","onAmbiguous":"ask_user"}`)
-	a, err := target.parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testWire(t, &getNodeInput{Node: "ridge", OnAmbiguous: "ask_user"})
 	canonical, err := json.Marshal(a)
 	if err != nil {
 		t.Fatal(err)
@@ -778,29 +766,25 @@ func TestSignedChoiceUsesPresentedIDsAndOriginalArguments(t *testing.T) {
 		Name: target.name, Arguments: raw, RequestState: token,
 		InputResponses: sdk.InputResponseMap{choiceKey: &sdk.ElicitResult{Action: "accept", Content: map[string]any{"id": nodeB}}},
 	}}
-	chosen, env, answered, err := s.applyChoice(target, req)
-	if err != nil || env != nil || !answered {
-		t.Fatalf("valid receipt: %v %+v %v", err, env, answered)
+	effective := testWire(t, &getNodeInput{Node: "ridge", OnAmbiguous: "ask_user"})
+	env, err := s.applyChoice(target, req, effective)
+	if err != nil || env != nil || effective.str("node") != nodeB {
+		t.Fatalf("valid receipt: %v %+v %v", err, env, effective)
 	}
-	parsed, err := target.parse(chosen)
-	if err != nil || parsed.str("node") != nodeB {
-		t.Fatalf("selected node: %v %v", parsed, err)
-	}
-	req.Params.Arguments = json.RawMessage(`{"node":"another","onAmbiguous":"ask_user"}`)
-	if _, _, _, err := s.applyChoice(target, req); err == nil {
+	changed := testWire(t, &getNodeInput{Node: "another", OnAmbiguous: "ask_user"})
+	if _, err := s.applyChoice(target, req, changed); err == nil {
 		t.Fatal("receipt accepted for changed arguments")
 	}
-	req.Params.Arguments = raw
 	req.Params.InputResponses[choiceKey] = &sdk.ElicitResult{Action: "accept", Content: map[string]any{"id": "00000000-0000-0000-0000-000000000099"}}
-	if _, _, _, err := s.applyChoice(target, req); err == nil {
+	if _, err := s.applyChoice(target, req, testWire(t, &getNodeInput{Node: "ridge", OnAmbiguous: "ask_user"})); err == nil {
 		t.Fatal("receipt accepted for an unoffered candidate")
 	}
 	req.Params.InputResponses[choiceKey] = &sdk.ElicitResult{Action: "decline"}
-	if _, env, answered, err := s.applyChoice(target, req); err != nil || !answered || env == nil || env.Status != "ambiguous" {
+	if env, err := s.applyChoice(target, req, testWire(t, &getNodeInput{Node: "ridge", OnAmbiguous: "ask_user"})); err != nil || env == nil || env.Status != "ambiguous" {
 		t.Fatalf("declined selection: %+v %v", env, err)
 	}
 	req.Params.RequestState = "forged"
-	if _, _, _, err := s.applyChoice(target, req); err == nil {
+	if _, err := s.applyChoice(target, req, testWire(t, &getNodeInput{Node: "ridge", OnAmbiguous: "ask_user"})); err == nil {
 		t.Fatal("decline accepted an invalid receipt")
 	}
 }

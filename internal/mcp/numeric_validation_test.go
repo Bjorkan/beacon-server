@@ -19,8 +19,8 @@ func TestExactIntegerValidation(t *testing.T) {
 			t.Errorf("%s: %d, %v", raw, n, ok)
 		}
 	}
-	tool := &tool{name: "test", args: []arg{argLimit}}
-	if _, err := tool.parse(json.RawMessage(`{"limit":1.00000000000000001}`)); err == nil {
+	tool := testTool(t, "beacon_search_nodes")
+	if err := checkExactInput(tool, json.RawMessage(`{"limit":1.00000000000000001}`)); err == nil {
 		t.Fatal("fractional limit rounded to an integer")
 	}
 	for _, raw := range []any{json.Number("1.00000000000000001"), "9007199254740993"} {

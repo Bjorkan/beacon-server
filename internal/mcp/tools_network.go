@@ -44,27 +44,15 @@ func rowContains(row map[string]any, text string, keys ...string) bool {
 // maxAreas bounds the area list. A server that imports a full airport catalogue has several hundred.
 const maxAreas = 1000
 
-type serverInfoInput struct {
-	Detail string `json:"detail,omitempty" jsonschema:"Concise or detailed."`
-}
-
-type listAreasInput struct {
-	Country string `json:"country,omitempty" jsonschema:"Only IATA codes in this country: ISO 3166-1 two-letter code, e.g. CA or US."`
-	Search  string `json:"search,omitempty" jsonschema:"Only IATA codes or regions whose code, slug or name contains this text."`
-	Detail  string `json:"detail,omitempty" jsonschema:"Concise or detailed."`
-}
-
 func networkTools() []*tool {
 	return []*tool{
-		typedTool(&tool{
-			name: "beacon_get_server_info", title: "Server info",
-			desc: "Server version, features, units and effective MCP limits.",
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
+		newTool("beacon_get_server_info", "Server info", "Server version, features, units and effective MCP limits.",
+			func(ctx context.Context, s *service, a *serverInfoInput) (*envelope, error) {
 				raw, err := s.get(ctx, "/info", nil)
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, a.detailed())
+				sh, err := shape(raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
@@ -91,12 +79,10 @@ func networkTools() []*tool {
 					},
 				}}, nil
 			},
-		}, func(in serverInfoInput) args { return args{"detail": in.Detail} }),
-		typedTool(&tool{
-			name: "beacon_list_areas", title: "List areas",
-			desc: "Discover IATA codes, names, geography and regions; filter by country or search.",
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				country, search := strings.ToUpper(a.str("country")), searchFold(a.str("search"))
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_list_areas", "List areas", "Discover IATA codes, names, geography and regions; filter by country or search.",
+			func(ctx context.Context, s *service, a *listAreasInput) (*envelope, error) {
+				country, search := strings.ToUpper(a.Country), searchFold(a.Search)
 				if country != "" && !countryCode.MatchString(country) {
 					return nil, errInvalid("country must be a two-letter ISO code such as CA.")
 				}
@@ -114,7 +100,7 @@ func networkTools() []*tool {
 					if err != nil {
 						return nil, err
 					}
-					sh, err := shape(raw, a.detailed())
+					sh, err := shape(raw, detailed(a.Detail, ""))
 					if err != nil {
 						return nil, err
 					}
@@ -160,14 +146,11 @@ func networkTools() []*tool {
 				return &envelope{Data: out, Scope: scope, Notes: notes,
 					Summary: strconv.Itoa(count(out["iatas"])) + " IATA area(s) and " + strconv.Itoa(count(out["regions"])) + " region(s). country and continent describe the code's reference geography, not where traffic was heard."}, nil
 			},
-		}, func(in listAreasInput) args { return args{"country": in.Country, "search": in.Search, "detail": in.Detail} }),
-		{
-			name: "beacon_get_network_overview", title: "Network overview",
-			desc: "24 rolled hours of activity, historical node types and payload mix. Separate snapshots.",
-			args: with(areaArgs, argDetail),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_get_network_overview", "Network overview", "24 rolled hours of activity, historical node types and payload mix. Separate snapshots.",
+			func(ctx context.Context, s *service, a *getNetworkOverviewInput) (*envelope, error) {
 				q, scope := url.Values{}, map[string]any{}
-				if err := area(a, q, scope); err != nil {
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
 				if err := s.validateAreaQuery(ctx, q); err != nil {
@@ -188,7 +171,7 @@ func networkTools() []*tool {
 					if err != nil {
 						return nil, err
 					}
-					sh, err := shape(raw, a.detailed())
+					sh, err := shape(raw, detailed(a.Detail, ""))
 					if err != nil {
 						return nil, err
 					}
@@ -203,36 +186,29 @@ func networkTools() []*tool {
 				}
 				return &envelope{Data: out, Scope: scope, Summary: summary, Notes: notes}, nil
 			},
-		},
-		{
-			name: "beacon_get_rankings", title: "Rankings",
-			desc: "Rank nodes, observers, chat senders, advertisers or clock drift by metric.",
-			args: with(areaArgs,
-				arg{name: "metric", kind: "string", required: true,
-					enum: []string{"nodes", "observers", "talkers", "advertisers_flood", "advertisers_direct", "clock_drift"},
-					desc: "nodes: by advert hearings (default last 7d). observers: by observations (24h). talkers: by decrypted channel messages (24h). advertisers_flood / advertisers_direct: by advert packets sent (24h). clock_drift: repeaters and room servers whose clock is off, worst first; no since filter."},
-				argSince, argLimit, argDetail),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{"metric": a.str("metric")}
-				if err := area(a, q, scope); err != nil {
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_get_rankings", "Rankings", "Rank nodes, observers, chat senders, advertisers or clock drift by metric.",
+			func(ctx context.Context, s *service, a *getRankingsInput) (*envelope, error) {
+				q, scope := url.Values{"limit": {strconv.Itoa(valueOr(a.Limit, defaultLimit))}}, map[string]any{"metric": a.Metric}
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
 				path := map[string]string{
 					"nodes": "/stats/top-nodes", "observers": "/stats/top-observers", "talkers": "/stats/top-talkers",
 					"advertisers_flood": "/stats/top-advertisers", "advertisers_direct": "/stats/top-advertisers",
 					"clock_drift": "/stats/clock-drift",
-				}[a.str("metric")]
-				switch a.str("metric") {
+				}[a.Metric]
+				switch a.Metric {
 				case "advertisers_flood":
 					q.Set("sort", "flood")
 				case "advertisers_direct":
 					q.Set("sort", "direct")
 				}
-				if a.str("metric") != "clock_drift" {
-					if err := window(a, q, scope, 0, false); err != nil {
+				if a.Metric != "clock_drift" {
+					if err := window(a.Since, "", q, scope, 0, false); err != nil {
 						return nil, err
 					}
-				} else if a.has("since") {
+				} else if a.Since != "" {
 					return nil, errInvalid("clock_drift takes no time window.")
 				}
 				if err := s.validateAreaQuery(ctx, q); err != nil {
@@ -242,47 +218,31 @@ func networkTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return respondList(raw, a, scope, "row(s)")
+				return respondList(raw, listOptions{Limit: a.Limit, Detail: a.Detail}, scope, "row(s)")
 			},
-		},
-		{
-			name: "beacon_get_stats_series", title: "Activity over time",
-			desc: "Hourly or UTC daily network activity; whole hours, roughly 90 days of retained rollups.",
-			args: with(areaArgs, argSince, argUntil, argDetail,
-				arg{name: "interval", kind: "string", enum: []string{"1h", "24h"}, desc: "Hourly (default) or UTC calendar-day buckets. Daily packet totals sum hourly distinct hashes; observer-hours are not distinct observers."},
-				arg{name: "includeSeries", kind: "boolean", desc: "False returns only window summary and completeness metadata, without time buckets. Default true."}),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				return statWindow(ctx, s, a, "/stats/series", "Hourly activity.")
+			enumConstraint("metric", []string{"nodes", "observers", "talkers", "advertisers_flood", "advertisers_direct", "clock_drift"}),
+			intConstraint("limit", 1, maxLimit),
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_get_stats_series", "Activity over time", "Hourly or UTC daily network activity; whole hours, roughly 90 days of retained rollups.",
+			func(ctx context.Context, s *service, a *getStatsSeriesInput) (*envelope, error) {
+				return statWindow(ctx, s, statsWindowOptions{IATA: a.IATA, Region: a.Region, Since: a.Since, Until: a.Until, Detailed: detailed(a.Detail, ""), Interval: a.Interval, IncludeSeries: a.IncludeSeries}, "/stats/series", "Hourly activity.")
 			},
-		},
-		{
-			name: "beacon_get_reception_stats", title: "Reception statistics",
-			desc: "Signal: SNR/RSSI distributions and hourly trends. Paths: hop counts and hash widths.",
-			args: with(areaArgs,
-				arg{name: "kind", kind: "string", required: true, enum: []string{"signal", "paths"}, desc: "signal or paths."},
-				argSince, argUntil, argDetail),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				return statWindow(ctx, s, a, "/stats/"+a.str("kind"), "Reception statistics ("+a.str("kind")+").")
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			enumConstraint("interval", []string{"1h", "24h"})),
+		newTool("beacon_get_reception_stats", "Reception statistics", "Signal: SNR/RSSI distributions and hourly trends. Paths: hop counts and hash widths.",
+			func(ctx context.Context, s *service, a *getReceptionStatsInput) (*envelope, error) {
+				return statWindow(ctx, s, statsWindowOptions{IATA: a.IATA, Region: a.Region, Since: a.Since, Until: a.Until, Detailed: detailed(a.Detail, "")}, "/stats/"+a.Kind, "Reception statistics ("+a.Kind+").")
 			},
-		},
-		{
-			name: "beacon_get_network_breakdown", title: "Network breakdown",
-			desc: "Counts by payload, node type, radio preset, scope or hourly IATA observations.",
-			args: with(areaArgs,
-				arg{name: "by", kind: "string", required: true,
-					enum: []string{"payload_type", "node_type", "radio_preset", "scope", "hourly_observations"},
-					desc: "What to split by. node_type and radio_preset do not accept since."},
-				argSince, argLimit, argDetail,
-				arg{name: "includeEmpty", kind: "boolean", desc: "Scope breakdown only: include scopes with no packets (default false)."},
-				arg{name: "includeHourly", kind: "boolean", desc: "Scope breakdown only: include hourly buckets (default false)."},
-				arg{name: "sort", kind: "string", enum: []string{"packetCount", "name"}, desc: "Scope breakdown only: descending packet count (default) or name."}),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				q, scope := url.Values{}, map[string]any{"by": a.str("by")}
-				if err := area(a, q, scope); err != nil {
+			enumConstraint("kind", []string{"signal", "paths"}),
+			enumConstraint("detail", []string{"concise", "detailed"})),
+		newTool("beacon_get_network_breakdown", "Network breakdown", "Counts by payload, node type, radio preset, scope or hourly IATA observations.",
+			func(ctx context.Context, s *service, a *getNetworkBreakdownInput) (*envelope, error) {
+				q, scope := url.Values{}, map[string]any{"by": a.By}
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
-				by := a.str("by")
-				if by != "scope" && (a.has("includeEmpty") || a.has("includeHourly") || a.has("sort")) {
+				by := a.By
+				if by != "scope" && (a.IncludeEmpty != nil || a.IncludeHourly != nil || a.Sort != "") {
 					return nil, errInvalid("includeEmpty, includeHourly and sort are for scope breakdown only.")
 				}
 				path := map[string]string{
@@ -290,10 +250,10 @@ func networkTools() []*tool {
 					"scope": "/stats/scopes", "hourly_observations": "/stats/observations",
 				}[by]
 				if by == "node_type" || by == "radio_preset" {
-					if a.has("since") {
+					if a.Since != "" {
 						return nil, errInvalid("%s takes no time window.", by)
 					}
-				} else if err := window(a, q, scope, 0, false); err != nil {
+				} else if err := window(a.Since, "", q, scope, 0, false); err != nil {
 					return nil, err
 				}
 				if err := s.validateAreaQuery(ctx, q); err != nil {
@@ -304,35 +264,32 @@ func networkTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				if !a.has("limit") {
-					a["limit"] = maxLimit
+				if a.Limit == nil {
+					a.Limit = ptr(maxLimit)
 				}
 				if by == "scope" {
 					return scopeBreakdown(raw, a, scope)
 				}
-				return respondList(raw, a, scope, "row(s)")
+				return respondList(raw, listOptions{Limit: a.Limit, Detail: a.Detail}, scope, "row(s)")
 			},
-		},
-		{
-			name: "beacon_compare_observers", title: "Compare two observers",
-			desc: "Compare flood packets heard by both observers, or missed by either, in the same window.",
-			args: with(areaArgs,
-				arg{name: "observerA", kind: "string", required: true, desc: "First observer: UUID or display name."},
-				arg{name: "observerB", kind: "string", required: true, desc: "Second observer: UUID or display name."},
-				argSince, argUntil, argDetail),
-			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
+			enumConstraint("by", []string{"payload_type", "node_type", "radio_preset", "scope", "hourly_observations"}),
+			intConstraint("limit", 1, maxLimit),
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			enumConstraint("sort", []string{"packetCount", "name"})),
+		newTool("beacon_compare_observers", "Compare two observers", "Compare flood packets heard by both observers, or missed by either, in the same window.",
+			func(ctx context.Context, s *service, a *compareObserversInput) (*envelope, error) {
 				q, scope := url.Values{}, map[string]any{}
-				if err := area(a, q, scope); err != nil {
+				if err := area(a.IATA, a.Region, q, scope); err != nil {
 					return nil, err
 				}
-				if err := window(a, q, scope, 24*time.Hour, true); err != nil {
+				if err := window(a.Since, a.Until, q, scope, 24*time.Hour, true); err != nil {
 					return nil, err
 				}
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
 				for _, side := range []string{"observerA", "observerB"} {
-					e, env, err := s.resolveObserver(ctx, a.str(side), nil)
+					e, env, err := s.resolveObserver(ctx, map[string]string{"observerA": a.ObserverA, "observerB": a.ObserverB}[side], nil)
 					if e == nil {
 						return choiceWithResolved(env, side, scope), err
 					}
@@ -347,9 +304,10 @@ func networkTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return respondOne(raw, a, scope, "Observer comparison. A packet one side missed says nothing about why.")
+				return respondOne(raw, detailed(a.Detail, ""), scope, "Observer comparison. A packet one side missed says nothing about why.")
 			},
-		},
+			enumConstraint("detail", []string{"concise", "detailed"}),
+			enumConstraint("onAmbiguous", []string{"return_candidates", "ask_user"})),
 	}
 }
 
@@ -362,12 +320,19 @@ func cloneQuery(q url.Values) url.Values {
 	return copy
 }
 
-func statWindow(ctx context.Context, s *service, a args, path, summary string) (*envelope, error) {
+type statsWindowOptions struct {
+	IATA, Region, Since, Until string
+	Detailed                   bool
+	Interval                   string
+	IncludeSeries              *bool
+}
+
+func statWindow(ctx context.Context, s *service, a statsWindowOptions, path, summary string) (*envelope, error) {
 	q, scope := url.Values{}, map[string]any{}
-	if err := area(a, q, scope); err != nil {
+	if err := area(a.IATA, a.Region, q, scope); err != nil {
 		return nil, err
 	}
-	if err := window(a, q, scope, 24*time.Hour, true); err != nil {
+	if err := window(a.Since, a.Until, q, scope, 24*time.Hour, true); err != nil {
 		return nil, err
 	}
 	if err := s.validateAreaQuery(ctx, q); err != nil {
@@ -378,13 +343,13 @@ func statWindow(ctx context.Context, s *service, a args, path, summary string) (
 	if err != nil {
 		return nil, err
 	}
-	env, err := respondOne(raw, a, scope, summary)
+	env, err := respondOne(raw, a.Detailed, scope, summary)
 	if err != nil {
 		return nil, err
 	}
 	if path == "/stats/series" {
 		addSeriesCoverage(env)
-		if err := compactStatsSeries(env, a); err != nil {
+		if err := compactStatsSeries(env, a.Interval, a.IncludeSeries); err != nil {
 			return nil, err
 		}
 	}
@@ -392,8 +357,8 @@ func statWindow(ctx context.Context, s *service, a args, path, summary string) (
 }
 
 // scopeBreakdown prioritizes traffic before limiting the result; inventory mode can retain empty scopes.
-func scopeBreakdown(raw []byte, a args, scope map[string]any) (*envelope, error) {
-	sh, err := shape(raw, a.detailed())
+func scopeBreakdown(raw []byte, a *getNetworkBreakdownInput, scope map[string]any) (*envelope, error) {
+	sh, err := shape(raw, detailed(a.Detail, ""))
 	if err != nil {
 		return nil, err
 	}
@@ -401,9 +366,9 @@ func scopeBreakdown(raw []byte, a args, scope map[string]any) (*envelope, error)
 	if !ok {
 		return nil, &callError{Code: codeInternal, Message: "Scope breakdown returned an invalid inventory."}
 	}
-	empty, _ := a.boolean("includeEmpty")
-	hourly, _ := a.boolean("includeHourly")
-	order := a.str("sort")
+	empty, _ := optionalBool(a.IncludeEmpty)
+	hourly, _ := optionalBool(a.IncludeHourly)
+	order := a.Sort
 	if order == "" {
 		order = "packetCount"
 	}
@@ -436,14 +401,14 @@ func scopeBreakdown(raw []byte, a args, scope map[string]any) (*envelope, error)
 		}
 		return xn < yn
 	})
-	data, page := truncateList(kept, a.limit())
+	data, page := truncateList(kept, valueOr(a.Limit, defaultLimit))
 	n, total := count(data), len(kept)
 	if page == nil {
 		page = &pageInfo{ReturnedCount: &n}
 	}
 	// The scopes endpoint returns its whole matching inventory before our filter.
 	page.TotalCount = &total
-	scope["includeEmpty"], scope["includeHourly"], scope["sort"], scope["limit"] = empty, hourly, order, a.limit()
+	scope["includeEmpty"], scope["includeHourly"], scope["sort"], scope["limit"] = empty, hourly, order, valueOr(a.Limit, defaultLimit)
 	env := &envelope{Data: data, Page: page, Scope: scope, Summary: fmt.Sprintf("%d scope(s) of %d matching scopes. Packet counts are observed traffic, not geographic coverage.", n, total)}
 	if page.Truncated {
 		env.Summary += " Result truncated; increase the limit or narrow the area."

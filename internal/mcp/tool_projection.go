@@ -7,12 +7,11 @@ import "strings"
 
 // projectRows is deliberately limited to list identity fields, not path or
 // evidence results. Callers must explicitly ask to omit data.
-func projectionFields(a args) (map[string]bool, error) {
-	spec := a.str("fields")
+func projectionFields(spec string, summary bool) (map[string]bool, error) {
 	if spec == "" {
 		return nil, nil
 	}
-	if summary, _ := a.boolean("summaryOnly"); summary {
+	if summary {
 		return nil, errInvalid("fields cannot be combined with summaryOnly=true.")
 	}
 	keys := map[string]bool{"id": true, "name": true, "displayName": true, "nodeTypeName": true}
@@ -26,8 +25,8 @@ func projectionFields(a args) (map[string]bool, error) {
 	return keys, nil
 }
 
-func projectRows(env *envelope, a args) error {
-	keys, err := projectionFields(a)
+func projectRows(env *envelope, fields string, summary bool) error {
+	keys, err := projectionFields(fields, summary)
 	if err != nil {
 		return err
 	}
@@ -51,7 +50,7 @@ func projectRows(env *envelope, a args) error {
 			env.Notes = append(env.Notes, "Only requested and identity fields that were present in the response are shown. Omitted fields are not evidence of absence.")
 			if len(rows) > 0 {
 				var absent []string
-				for _, field := range strings.Split(a.str("fields"), ",") {
+				for _, field := range strings.Split(fields, ",") {
 					field = strings.TrimSpace(field)
 					if !seen[field] && !contains(absent, field) {
 						absent = append(absent, field)
@@ -63,7 +62,7 @@ func projectRows(env *envelope, a args) error {
 			}
 		}
 	}
-	if summary, _ := a.boolean("summaryOnly"); summary {
+	if summary {
 		env.Data = nil
 		env.Notes = append(env.Notes, "Data rows omitted at the caller's request; the summary is not necessarily a total count.")
 		if env.Page != nil && env.Page.HasMore {

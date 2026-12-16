@@ -10,8 +10,8 @@ import (
 
 // Unlike packet observation backfill, message backfill exposes the row ID.
 // Look ahead one row and advance only to the last row actually returned.
-func messageBackfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelope, error) {
-	sh, err := shape(raw, a.detailed())
+func messageBackfillResult(raw json.RawMessage, a *searchMessagesInput, scope map[string]any) (*envelope, error) {
+	sh, err := shape(raw, detailed(a.Detail, ""))
 	if err != nil {
 		return nil, err
 	}
@@ -19,7 +19,7 @@ func messageBackfillResult(raw json.RawMessage, a args, scope map[string]any) (*
 	if !ok {
 		return nil, &callError{Code: codeInternal, Message: "Message backfill returned an unexpected result."}
 	}
-	previous := int64(a.integer("afterId", 0))
+	previous := int64(valueOr(a.AfterId, 0))
 	checkpoint := previous
 	for i, value := range rows {
 		row, _ := value.(map[string]any)
@@ -29,13 +29,13 @@ func messageBackfillResult(raw json.RawMessage, a args, scope map[string]any) (*
 			return nil, &callError{Code: codeInternal, Message: "Message backfill returned an invalid or non-increasing ID; no checkpoint was advanced."}
 		}
 		previous = id
-		if i < a.limit() {
+		if i < valueOr(a.Limit, defaultLimit) {
 			checkpoint = id
 		}
 	}
-	more := len(rows) > a.limit()
+	more := len(rows) > valueOr(a.Limit, defaultLimit)
 	if more {
-		rows = rows[:a.limit()]
+		rows = rows[:valueOr(a.Limit, defaultLimit)]
 	}
 	n := len(rows)
 	scope["nextAfterId"] = checkpoint

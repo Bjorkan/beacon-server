@@ -35,7 +35,7 @@ func TestUnknownAreasDoNotBecomeZeroTraffic(t *testing.T) {
 
 func TestScopeBreakdownSortsBeforeLimit(t *testing.T) {
 	raw := json.RawMessage(`[{"name":"#a","packetCount":0},{"name":"#b","packetCount":0},{"name":"#z","packetCount":8,"hourly":[1]},{"name":"#y","packetCount":5}]`)
-	env, err := scopeBreakdown(raw, args{"limit": 1}, map[string]any{})
+	env, err := scopeBreakdown(raw, &getNetworkBreakdownInput{Limit: ptr(1)}, map[string]any{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestScopeBreakdownSortsBeforeLimit(t *testing.T) {
 	if len(rows) != 1 || row["name"] != "#z" || row["hourly"] != nil || env.Page == nil || !env.Page.Truncated || env.Page.TotalCount == nil || *env.Page.TotalCount != 2 {
 		t.Fatalf("scope output: %+v", env)
 	}
-	env, err = scopeBreakdown(raw, args{"limit": 4, "includeEmpty": true, "includeHourly": true}, map[string]any{})
+	env, err = scopeBreakdown(raw, &getNetworkBreakdownInput{Limit: ptr(4), IncludeEmpty: ptr(true), IncludeHourly: ptr(true)}, map[string]any{})
 	if err != nil || count(env.Data) != 4 || env.Data.([]any)[0].(map[string]any)["hourly"] == nil {
 		t.Fatalf("inventory output: %+v %v", env, err)
 	}
@@ -185,7 +185,7 @@ func TestAreaLocalSortRefusesIncompleteCandidateSet(t *testing.T) {
 }
 
 func TestBackfillEmptyDoesNotInventCheckpoint(t *testing.T) {
-	env, err := backfillResult(json.RawMessage(`[]`), args{"afterObservationId": 0}, map[string]any{})
+	env, err := backfillResult(json.RawMessage(`[]`), &searchPacketsInput{AfterObservationId: ptr(0)}, map[string]any{})
 	if err != nil || env.Page == nil || env.Page.HasMore || env.Page.Truncated || env.Page.NextCursor != "" || env.Scope["continuationAvailable"] != false || env.Scope["additionalRowsExist"] != false {
 		t.Fatalf("empty backfill: %+v, %v", env, err)
 	}
@@ -258,7 +258,7 @@ func TestDailySeriesDoesNotInventDistinctDailyObservers(t *testing.T) {
 	}
 	env := &envelope{Data: sh.value}
 	addSeriesCoverage(env)
-	if err := compactStatsSeries(env, args{"interval": "24h"}); err != nil {
+	if err := compactStatsSeries(env, "24h", nil); err != nil {
 		t.Fatal(err)
 	}
 	data := env.Data.(map[string]any)
@@ -375,7 +375,7 @@ func TestDailyStatsRejectMalformedOrDuplicateHours(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := compactStatsSeries(&envelope{Data: sh.value}, args{"interval": "24h"}); err == nil {
+		if err := compactStatsSeries(&envelope{Data: sh.value}, "24h", nil); err == nil {
 			t.Fatalf("accepted malformed series: %s", raw)
 		}
 	}

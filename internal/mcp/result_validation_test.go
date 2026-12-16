@@ -17,12 +17,12 @@ func TestMalformedListResponsesAreNotZeroResults(t *testing.T) {
 		`{"items":null,"hasMore":true}`,
 		`{"unexpected":[]}`,
 	} {
-		if env, err := respondList(json.RawMessage(raw), args{}, nil, "row(s)"); err == nil {
+		if env, err := respondList(json.RawMessage(raw), listOptions{}, nil, "row(s)"); err == nil {
 			t.Errorf("malformed response accepted: %s: %+v", raw, env)
 		}
 	}
 	for _, raw := range []string{`[]`, `null`, `{"items":null,"hasMore":false}`, `{"items":[],"hasMore":false}`} {
-		env, err := respondList(json.RawMessage(raw), args{}, nil, "row(s)")
+		env, err := respondList(json.RawMessage(raw), listOptions{}, nil, "row(s)")
 		if err != nil || count(env.Data) != 0 {
 			t.Fatalf("valid empty response rejected: %s: %v", raw, err)
 		}
@@ -98,7 +98,7 @@ func TestEntityDetailsRejectMismatchedOrMalformedIdentity(t *testing.T) {
 }
 
 func TestScopeBreakdownDoesNotRoundLargeCountsOrInventTotals(t *testing.T) {
-	env, err := scopeBreakdown([]byte(`[{"name":"#a","packetCount":9007199254740992},{"name":"#z","packetCount":9007199254740993}]`), args{}, map[string]any{})
+	env, err := scopeBreakdown([]byte(`[{"name":"#a","packetCount":9007199254740992},{"name":"#z","packetCount":9007199254740993}]`), &getNetworkBreakdownInput{}, map[string]any{})
 	if err != nil || env.Data.([]any)[0].(map[string]any)["name"] != "#z" {
 		t.Fatalf("scope ordering: %+v, %v", env, err)
 	}
@@ -108,7 +108,7 @@ func TestScopeBreakdownDoesNotRoundLargeCountsOrInventTotals(t *testing.T) {
 		`[{"name":"#a","packetCount":"5"}]`,
 		`[{"name":"#a","packetCount":5},{"name":"#a","packetCount":6}]`,
 	} {
-		if _, err := scopeBreakdown([]byte(raw), args{}, map[string]any{}); err == nil {
+		if _, err := scopeBreakdown([]byte(raw), &getNetworkBreakdownInput{}, map[string]any{}); err == nil {
 			t.Fatalf("malformed scope inventory accepted: %s", raw)
 		}
 	}

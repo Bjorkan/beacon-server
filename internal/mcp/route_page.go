@@ -22,10 +22,10 @@ type routePageCursor struct {
 	ID       int64  `json:"id"`
 }
 
-func (s *service) listRoutePage(ctx context.Context, a args, q url.Values, scope map[string]any) (*envelope, error) {
+func (s *service) listRoutePage(ctx context.Context, a *searchRoutesInput, q url.Values, scope map[string]any) (*envelope, error) {
 	area := strings.Join(canonicalAreaSet(strings.Split(q.Get("iatas"), ",")), ",")
 	hops := q.Get("hopCount")
-	if token := a.str("cursor"); token != "" {
+	if token := a.Cursor; token != "" {
 		raw, err := base64.RawURLEncoding.DecodeString(token)
 		var cursor routePageCursor
 		if err != nil || json.Unmarshal(raw, &cursor) != nil || cursor.Area != area || cursor.Hops != hops || cursor.ID <= 0 || cursor.LastSeen <= 0 {
@@ -35,7 +35,7 @@ func (s *service) listRoutePage(ctx context.Context, a args, q url.Values, scope
 		q.Set("cursorId", strconv.FormatInt(cursor.ID, 10))
 	}
 	scope["effectiveQuery"] = q
-	scope["limit"] = a.limit()
+	scope["limit"] = valueOr(a.Limit, defaultLimit)
 	raw, err := s.get(ctx, "/routes", q)
 	if err != nil {
 		return nil, err
@@ -48,9 +48,9 @@ func (s *service) listRoutePage(ctx context.Context, a args, q url.Values, scope
 	if !ok {
 		return nil, &callError{Code: codeInternal, Message: "Route listing returned an unexpected result."}
 	}
-	more := len(rows) > a.limit()
+	more := len(rows) > valueOr(a.Limit, defaultLimit)
 	if more {
-		rows = rows[:a.limit()]
+		rows = rows[:valueOr(a.Limit, defaultLimit)]
 	}
 	n := len(rows)
 	page := &pageInfo{HasMore: more, ReturnedCount: &n}
@@ -70,7 +70,7 @@ func (s *service) listRoutePage(ctx context.Context, a args, q url.Values, scope
 		page.NextCursor = base64.RawURLEncoding.EncodeToString(b)
 	}
 	final := shaped{}
-	env := &envelope{Data: final.walk("", rows, a.detailed()), Page: page, Scope: scope, Summary: fmt.Sprintf("%d saved route(s). Observation counts are historical, not evidence of present reachability.", n), Notes: []string{untrustedNote}}
+	env := &envelope{Data: final.walk("", rows, detailed(a.Detail, "")), Page: page, Scope: scope, Summary: fmt.Sprintf("%d saved route(s). Observation counts are historical, not evidence of present reachability.", n), Notes: []string{untrustedNote}}
 	if more {
 		env.Notes = append(env.Notes, "Continue with page.nextCursor and the same filters; routes may change between pages.")
 	}

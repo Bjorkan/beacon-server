@@ -6,6 +6,7 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -37,4 +38,24 @@ func validateStructuredResult(validator *jsonschema.Resolved, result *sdk.CallTo
 		return err
 	}
 	return validator.Validate(&value)
+}
+
+func testTool(t *testing.T, name string) *tool {
+	t.Helper()
+	for _, candidate := range allTools() {
+		if candidate.name == name {
+			return candidate
+		}
+	}
+	t.Fatalf("missing tool %s", name)
+	return nil
+}
+
+func testWire(t *testing.T, input any) wireArgs {
+	t.Helper()
+	state, err := canonicalInput(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state
 }

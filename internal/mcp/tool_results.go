@@ -41,7 +41,7 @@ func toResult(env *envelope) *sdk.CallToolResult {
 	}
 }
 // respondList shapes a REST list answer (a page object or a bare array) into an envelope.
-func respondList(raw json.RawMessage, a args, scope map[string]any, what string) (*envelope, error) {
+func respondList(raw json.RawMessage, a listOptions, scope map[string]any, what string) (*envelope, error) {
 	if len(strings.TrimSpace(string(raw))) == 0 {
 		return nil, &callError{Code: codeInternal, Message: "The server returned an empty body instead of a list."}
 	}
@@ -71,8 +71,8 @@ func respondList(raw json.RawMessage, a args, scope map[string]any, what string)
 }
 
 // respondOne shapes a single REST object into an envelope.
-func respondOne(raw json.RawMessage, a args, scope map[string]any, summary string) (*envelope, error) {
-	sh, err := shape(raw, a.detailed())
+func respondOne(raw json.RawMessage, detailed bool, scope map[string]any, summary string) (*envelope, error) {
+	sh, err := shape(raw, detailed)
 	if err != nil {
 		return nil, err
 	}
