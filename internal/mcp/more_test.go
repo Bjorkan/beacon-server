@@ -119,7 +119,7 @@ func TestCatchUpUsesTheBackfillReads(t *testing.T) {
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"YOW"}]`)
 	f.json("/messages/backfill", `[{"id":9,"content":"hi"}]`)
-	f.json("/packets/backfill", `[{"packetHash":"aa"}]`)
+	f.json("/packets/backfill", `[{"packetHash":"aa","observationId":78}]`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	cs := connect(t, srv.URL, "")
 	if env, res := call(t, cs, "beacon_search_messages", map[string]any{"afterId": 5, "iata": "YOW"}); res.IsError || len(env.Data.([]any)) != 1 {

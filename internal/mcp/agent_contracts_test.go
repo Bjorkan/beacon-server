@@ -186,7 +186,7 @@ func TestAreaLocalSortRefusesIncompleteCandidateSet(t *testing.T) {
 
 func TestBackfillEmptyDoesNotInventCheckpoint(t *testing.T) {
 	env, err := backfillResult(json.RawMessage(`[]`), args{"afterObservationId": 0}, map[string]any{})
-	if err != nil || env.Page == nil || env.Page.HasMore || env.Page.Truncated || env.Page.NextCursor != "" || env.Scope["continuationAvailable"] != false || env.Scope["additionalRowsExist"] != false {
+	if err != nil || env.Page == nil || env.Page.HasMore || env.Page.Truncated || env.Page.NextCursor != "" || env.Scope["continuationAvailable"] != true || env.Scope["additionalRowsExist"] != false || env.Scope["nextAfterObservationId"] != int64(0) {
 		t.Fatalf("empty backfill: %+v, %v", env, err)
 	}
 }
