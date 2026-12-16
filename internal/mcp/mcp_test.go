@@ -605,6 +605,7 @@ func TestParseWhen(t *testing.T) {
 
 func TestEmptyReadIsAnEmptyAnswer(t *testing.T) {
 	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"}]`)
 	f.json("/iatas/YOW/border", "")
 	srv := newTestServer(t, testConfig(t, nil), f)
 	env, res := call(t, connect(t, srv.URL, ""), "beacon_call_operation", map[string]any{"operation": "iatas.border", "parameters": map[string]any{"iata": "YOW"}})
@@ -639,6 +640,7 @@ func TestHandlerPanicBecomesAnError(t *testing.T) {
 func TestLongCursorSurvivesTheRoundTrip(t *testing.T) {
 	long := strings.Repeat("Ab0-", 125) // 500 characters, near the REST maximum
 	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"}]`)
 	f.json("/routes/YOW/"+strings.Repeat("a", 32)+"/observations", `{"items":[{"id":1}],"hasMore":true,"nextPageCursor":"`+long+`","route":{"id":7}}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	cs := connect(t, srv.URL, "")
