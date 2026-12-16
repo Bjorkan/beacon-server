@@ -178,3 +178,32 @@ func TestRegionMembershipChangeInvalidatesContinuation(t *testing.T) {
 		t.Fatalf("changed membership accepted or reached packet query: %+v", env)
 	}
 }
+
+func TestPacketContinuationPinsDefaultUpperBoundAndDisclosesTimestampCursor(t *testing.T) {
+	f := newFakeReads()
+	f.json("/packets", `{"items":[{"packetHash":"a"}],"hasMore":true,"nextCursor":1767225600000}`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	env, res := call(t, cs, "beacon_search_packets", map[string]any{"hashPrefix": "aabb"})
+	if res.IsError || env.Page == nil || env.Page.NextCursor == "" || env.Scope["paginationMode"] != "timestamp_only" {
+		t.Fatalf("first page: %+v", env)
+	}
+	until := f.last(t).URL.Query().Get("until")
+	if until == "" {
+		t.Fatal("missing default upper bound")
+	}
+	env, res = call(t, cs, "beacon_search_packets", map[string]any{"hashPrefix": "aabb", "cursor": env.Page.NextCursor})
+	if res.IsError || f.last(t).URL.Query().Get("until") != until {
+		t.Fatalf("changed upper bound: %+v", env)
+	}
+}
+
+func TestWindowRetainsExplicitEpochAndHistoricalDefault(t *testing.T) {
+	q, scope := url.Values{}, map[string]any{}
+	if err := window(args{"since": "1970-01-01", "until": "1970-01-02"}, q, scope, 0, false); err != nil || q.Get("since") != "0" || q.Get("until") != "86400000" {
+		t.Fatalf("epoch bounds: %v, %v", q, err)
+	}
+	q, scope = url.Values{}, map[string]any{}
+	if err := window(args{"until": "2026-01-02"}, q, scope, 24*time.Hour, true); err != nil || scope["since"] != "2026-01-01T00:00:00Z" {
+		t.Fatalf("historical default: %v, %v", scope, err)
+	}
+}

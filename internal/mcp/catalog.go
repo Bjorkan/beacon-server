@@ -181,7 +181,9 @@ func (op *Operation) build(args map[string]any) (string, url.Values, error) {
 			}
 		}
 		if p.In == "path" {
-			if value == "" || strings.ContainsAny(value, "/?#") {
+			// A scope's literal leading # is data, not a URI fragment; escape
+			// it as a path segment. Other path parameters remain restricted.
+			if value == "" || value == "." || value == ".." || strings.ContainsAny(value, "/?") || strings.Contains(value, "#") && !(op.ID == "scopes.get" && p.Name == "name") {
 				return "", nil, errInvalid("%q is not a valid value for %s.", value, p.Name)
 			}
 			path = strings.Replace(path, "{"+p.Name+"}", url.PathEscape(value), 1)

@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -87,7 +88,22 @@ func trafficTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return respondList(raw, a, scope, "packet(s)")
+				env, err := respondList(raw, a, scope, "packet(s)")
+				if err != nil {
+					return nil, err
+				}
+				// The REST hash-prefix endpoint and some fallback area queries
+				// expose a timestamp-only cursor. Do not imply tie-safe replay.
+				if env.Page != nil && env.Page.HasMore {
+					cursor, _ := base64.RawURLEncoding.DecodeString(env.Page.NextCursor)
+					if strings.HasPrefix(string(cursor), "cursor=") {
+						scope["paginationMode"] = "timestamp_only"
+						env.Notes = append(env.Notes, "The upstream timestamp-only cursor may omit packets sharing the page-boundary millisecond. This is not a lossless export.")
+					} else if strings.HasPrefix(string(cursor), "pageCursor=") {
+						scope["paginationMode"] = "opaque_keyset"
+					}
+				}
+				return env, nil
 			},
 		},
 		{

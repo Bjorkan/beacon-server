@@ -123,6 +123,12 @@ func prepareContinuation(t *tool, a args, now time.Time, original ...args) (cont
 		}
 		a["cursor"] = inner
 	}
+	// Packet listing supports an upper time bound. Keep the default bound
+	// stable across pages, rather than letting newly arriving traffic extend
+	// the window. Observation backfill does not accept a time bound.
+	if t.name == "beacon_search_packets" && !a.has("afterObservationId") && !a.has("until") {
+		a["until"] = time.UnixMilli(c.anchor).UTC().Format(time.RFC3339Nano)
+	}
 	for _, key := range []string{"since", "until", "heardSince"} {
 		if value := a.str(key); ageSpec.MatchString(strings.ToLower(value)) {
 			ms, err := parseWhen(key, value, time.UnixMilli(c.anchor))

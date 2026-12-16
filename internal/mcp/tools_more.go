@@ -277,7 +277,7 @@ func moreTools() []*tool {
 					if a.has("iata") || a.has("region") {
 						return nil, errInvalid("Named scope detail is global; omit iata and region, or list scopes by area without name.")
 					}
-					if strings.ContainsAny(name, "/?") || len(name) > 64 {
+					if name == "." || name == ".." || strings.ContainsAny(name, "/?") || len(name) > 64 {
 						return nil, errInvalid("%q is not a scope name.", name)
 					}
 					raw, err := s.get(ctx, "/scopes/"+url.PathEscape(name), nil)

@@ -517,36 +517,42 @@ func parseWhen(name, v string, now time.Time) (int64, error) {
 	return 0, errInvalid("%s must be an age such as 24h or 7d, a date such as 2026-01-31, or an ISO 8601 time.", name)
 }
 
-// window reads since and until. A missing since falls back to defSince ago; zero leaves it unset.
+// window reads since and until. The default duration ends at the effective
+// until (or now). Presence is distinct from epoch zero.
 func window(a args, q url.Values, scope map[string]any, defSince time.Duration, needBoth bool) error {
 	now := time.Now()
 	var since, until int64
-	if v := a.str("since"); v != "" {
-		ms, err := parseWhen("since", v, now)
-		if err != nil {
-			return err
-		}
-		since = ms
-	} else if defSince > 0 {
-		since = now.Add(-defSince).UnixMilli()
-	}
+	var hasSince, hasUntil bool
 	if v := a.str("until"); v != "" {
 		ms, err := parseWhen("until", v, now)
 		if err != nil {
 			return err
 		}
-		until = ms
+		until, hasUntil = ms, true
 	} else if needBoth {
-		until = now.UnixMilli()
+		until, hasUntil = now.UnixMilli(), true
 	}
-	if since != 0 && until != 0 && since >= until {
+	if v := a.str("since"); v != "" {
+		ms, err := parseWhen("since", v, now)
+		if err != nil {
+			return err
+		}
+		since, hasSince = ms, true
+	} else if defSince > 0 {
+		anchor := now
+		if hasUntil {
+			anchor = time.UnixMilli(until)
+		}
+		since, hasSince = anchor.Add(-defSince).UnixMilli(), true
+	}
+	if hasSince && hasUntil && since >= until {
 		return errInvalid("since must be earlier than until.")
 	}
-	if since != 0 {
+	if hasSince {
 		q.Set("since", strconv.FormatInt(since, 10))
 		scope["since"] = time.UnixMilli(since).UTC().Format(time.RFC3339Nano)
 	}
-	if until != 0 {
+	if hasUntil {
 		q.Set("until", strconv.FormatInt(until, 10))
 		scope["until"] = time.UnixMilli(until).UTC().Format(time.RFC3339Nano)
 	}

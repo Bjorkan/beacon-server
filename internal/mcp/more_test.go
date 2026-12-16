@@ -444,3 +444,20 @@ func TestPacketPrefixIncompleteCandidatePage(t *testing.T) {
 		t.Fatalf("incomplete packet candidates: %+v", env)
 	}
 }
+
+func TestRawScopeNameEscapesFragmentWithoutAllowingTraversal(t *testing.T) {
+	f := newFakeReads()
+	f.json("/scopes/#bc", `{"name":"#bc"}`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	env, res := call(t, cs, "beacon_call_operation", map[string]any{"operation": "scopes.get", "parameters": map[string]any{"name": "#bc"}})
+	if res.IsError || env.Status != "ok" || f.last(t).URL.Path != "/api/v1/scopes/#bc" || f.last(t).URL.Fragment != "" {
+		t.Fatalf("literal scope name: %+v", env)
+	}
+	before := f.count()
+	for _, name := range []string{".", "..", "../admin"} {
+		env, res = call(t, cs, "beacon_call_operation", map[string]any{"operation": "scopes.get", "parameters": map[string]any{"name": name}})
+		if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument || f.count() != before {
+			t.Fatalf("bad scope path: %+v", env)
+		}
+	}
+}
