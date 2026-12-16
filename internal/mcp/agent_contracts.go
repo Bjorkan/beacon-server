@@ -142,9 +142,9 @@ func (s *service) validateAreaSides(ctx context.Context, a, b string, position b
 	return s.validateAreaCodes(ctx, a+","+b, position)
 }
 
-// backfillResult keeps the checkpoint in observation-ID order. A hash can
-// occur more than once. The ID is a continuation, not a committed high-water
-// mark: clients still need replay/deduplication if inserts commit out of order.
+// backfillResult preserves the existing REST observation rows without
+// pretending they carry observation IDs. The upstream endpoint does not expose
+// the row ID, so a client cannot advance a reliable checkpoint from this list.
 func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelope, error) {
 	sh, err := shape(raw, a.detailed())
 	if err != nil {
@@ -154,27 +154,18 @@ func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelop
 	if !ok {
 		return nil, &callError{Code: codeInternal, Message: "Backfill returned an unexpected result."}
 	}
-	limit := a.limit()
-	more := len(rows) > limit
+	more := len(rows) > a.limit()
 	if more {
-		rows = rows[:limit]
-	}
-	checkpoint := int64(a.integer("afterObservationId", 0))
-	for _, v := range rows {
-		row, _ := v.(map[string]any)
-		n, _ := row["observationId"].(json.Number)
-		id, err := n.Int64()
-		if err != nil || id <= checkpoint {
-			return nil, &callError{Code: codeInternal, Message: "Backfill did not return increasing observation IDs."}
-		}
-		checkpoint = id
+		rows = rows[:a.limit()]
 	}
 	n := len(rows)
+	scope["continuationAvailable"] = false
+	scope["additionalRowsExist"] = more
 	env := &envelope{
 		Data: rows, Scope: scope,
-		Page:    &pageInfo{HasMore: more, NextAfterObservationID: &checkpoint, ReturnedCount: &n},
-		Summary: fmt.Sprintf("%d observation row(s); the same packet hash can occur more than once. Continue with page.nextAfterObservationId.", n),
-		Notes:   []string{"Observation IDs are ordered by ID, not commit time. Concurrent inserts may require replay; deduplicate by observationId."},
+		Page:    &pageInfo{Truncated: more, ReturnedCount: &n},
+		Summary: fmt.Sprintf("%d observation row(s); the same packet hash can occur more than once.", n),
+		Notes:   []string{"The existing REST backfill response does not expose observation IDs. No next checkpoint can be inferred from packet hashes or timestamps. hasMore indicates a usable continuation; truncated and additionalRowsExist indicate omitted rows. Use an externally obtained observation ID for another backfill call."},
 	}
 	if sh.userText {
 		env.Notes = append(env.Notes, untrustedNote)
@@ -285,8 +276,8 @@ func addOverviewQuality(data map[string]any) {
 		"nodeAreaMatch":    "historically_heard",
 		"coverageKind":     "temporal_rollup_not_radio_coverage",
 		"overviewWindow":   map[string]any{"since": overview["since"], "until": overview["until"]},
-		"payloadWindow":    map[string]any{"since": overview["since"], "until": overview["until"], "endPolicy": "exclusive", "completeHoursOnly": true},
-		"sameWindow":       true,
+		"payloadWindow":    map[string]any{"since": overview["since"], "until": nil, "endPolicy": "latest_available_rollups"},
+		"windowAlignment": "start_only",
 		"nodeTypeWindow":   "historical_association_no_time_filter",
 		"sharedSnapshot":   false,
 	}
