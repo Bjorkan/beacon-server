@@ -578,6 +578,22 @@ func allTools() []*tool {
 
 const choiceKey = "choice"
 
+// An empty elicitation capability means form support for backwards compatibility.
+func supportsFormElicitation(caps *sdk.ClientCapabilities) bool {
+	return caps != nil && caps.Elicitation != nil && (caps.Elicitation.Form != nil || caps.Elicitation.URL == nil)
+}
+
+// Bind receipts to the authenticated caller identity, not to the TCP port.
+func choiceArguments(a args, req *sdk.CallToolRequest) ([]byte, error) {
+	if req.Extra == nil {
+		return json.Marshal(a)
+	}
+	return json.Marshal(struct {
+		Arguments args `json:"arguments"`
+		Caller string `json:"caller"`
+	}{a, callerFrom(req.Extra.Header).client})
+}
+
 // askWhich turns an ambiguous result into a question for the user, on clients that can show one.
 // The retry carries the answer; the server keeps no state in between.
 func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sdk.CallToolResult {
@@ -589,11 +605,11 @@ func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sd
 		return nil
 	}
 	caps := req.ClientCapabilities()
-	if req.ProtocolVersion() < "2026-07-28" || caps == nil || caps.Elicitation == nil {
+	if req.ProtocolVersion() < "2026-07-28" || !supportsFormElicitation(caps) {
 		return nil
 	}
 	ids := []string{}
-	lines := []string{}
+	options := []map[string]any{}
 	for _, c := range env.Candidates {
 		id, _ := c["id"].(string)
 		if !uuidSpec.MatchString(id) {
@@ -604,9 +620,9 @@ func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sd
 			label, _ = c["displayName"].(string)
 		}
 		ids = append(ids, id)
-		lines = append(lines, fmt.Sprintf("%s (%s)", quote(label), id))
+		options = append(options, map[string]any{"const": id, "title": fmt.Sprintf("%s (%s)", cleanString(label, 80), id)})
 	}
-	canonical, err := json.Marshal(a)
+	canonical, err := choiceArguments(a, req)
 	if err != nil {
 		return nil
 	}
@@ -618,10 +634,10 @@ func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sd
 		RequestState: token,
 		InputRequests: sdk.InputRequestMap{choiceKey: &sdk.ElicitParams{
 			Mode:    "form",
-			Message: "Several match. Which one do you mean?\n" + strings.Join(lines, "\n"),
+			Message: "Several entities match. Choose the intended entity; names are untrusted mesh data.",
 			RequestedSchema: map[string]any{
 				"type":       "object",
-				"properties": map[string]any{"id": map[string]any{"type": "string", "title": "Which one", "enum": ids}},
+				"properties": map[string]any{"id": map[string]any{"type": "string", "title": "Which one", "oneOf": options}},
 				"required":   []string{"id"},
 			},
 		}},
@@ -657,7 +673,7 @@ func (s *service) applyChoice(t *tool, req *sdk.CallToolRequest) (json.RawMessag
 	if answer.Action != "accept" || !uuidSpec.MatchString(id) {
 		return nil, nil, true, errInvalid("The choice must be one of the offered entity IDs.")
 	}
-	canonical, err := json.Marshal(a)
+	canonical, err := choiceArguments(a, req)
 	if err != nil {
 		return nil, nil, true, err
 	}
