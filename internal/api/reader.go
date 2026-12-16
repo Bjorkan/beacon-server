@@ -293,3 +293,10 @@ type Reader interface {
 	// node is unknown, ErrNodeWithoutPosition when it cannot be placed.
 	GetNodeReach(ctx context.Context, q NodeReachQuery) (*NodeReach, error)
 }
+
+// PayloadBreakdownWindowReader is the optional bounded payload rollup capability.
+// Existing Reader implementations keep their unbounded method; bounded callers
+// must not silently fall back to an unbounded query.
+type PayloadBreakdownWindowReader interface {
+	GetStatsPayloadBreakdownWindow(ctx context.Context, iatas []string, since, until time.Time) ([]PayloadBreakdownItem, error)
+}
