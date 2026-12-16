@@ -143,10 +143,11 @@ SELECT id,decode(lpad(to_hex(id),2,'0'),'hex'),'00000000-0000-0000-0000-00000000
 	}
 	// Page boundaries can split repeated observations of a single packet.
 	_, err = tx.Exec(ctx, `
-INSERT INTO observers(id,public_key) VALUES ('00000000-0000-0000-0000-000000000002','\x02');
+INSERT INTO observers(id,public_key) VALUES ('00000000-0000-0000-0000-000000000002','\x02'),
+ ('00000000-0000-0000-0000-000000000003','\x03');
 INSERT INTO packet_observations(id,packet_hash,observer_id,iata,heard_at,path_length_byte,hash_size,hop_count)
 VALUES (29,'\x01','00000000-0000-0000-0000-000000000002','YVR','2026-01-02',0,1,0),
-       (30,'\x01','00000000-0000-0000-0000-000000000001','YYJ','2026-01-02',0,1,0);
+       (30,'\x01','00000000-0000-0000-0000-000000000003','YYJ','2026-01-02',0,1,0);
 `)
 	if err != nil {
 		t.Fatal(err)
