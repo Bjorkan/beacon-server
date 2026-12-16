@@ -36,6 +36,7 @@ type PacketPage struct {
 // PacketSummary is the minimal packet representation used in list responses.
 // Includes the latest observation rolled in for display purposes.
 type PacketSummary struct {
+	ObservationID    int64                 `json:"observationId,omitempty"` // backfill only: ID of the observation represented by this row
 	PacketHash       string                `json:"packetHash"` // hex-encoded
 	PayloadType      int16                 `json:"payloadType"`
 	PayloadTypeName  string                `json:"payloadTypeName"`
