@@ -425,6 +425,9 @@ func parseWhen(name, v string, now time.Time) (int64, error) {
 	if m := ageSpec.FindStringSubmatch(strings.ToLower(v)); m != nil {
 		n, _ := strconv.Atoi(m[1])
 		unit := map[string]time.Duration{"m": time.Minute, "h": time.Hour, "d": 24 * time.Hour, "w": 7 * 24 * time.Hour}[m[2]]
+		if time.Duration(n) > time.Duration(1<<63-1)/unit {
+			return 0, errInvalid("%s age is too large; use an explicit ISO 8601 timestamp.", name)
+		}
 		return now.Add(-time.Duration(n) * unit).UnixMilli(), nil
 	}
 	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
@@ -462,11 +465,11 @@ func window(a args, q url.Values, scope map[string]any, defSince time.Duration, 
 	}
 	if since != 0 {
 		q.Set("since", strconv.FormatInt(since, 10))
-		scope["since"] = time.UnixMilli(since).UTC().Format(time.RFC3339)
+		scope["since"] = time.UnixMilli(since).UTC().Format(time.RFC3339Nano)
 	}
 	if until != 0 {
 		q.Set("until", strconv.FormatInt(until, 10))
-		scope["until"] = time.UnixMilli(until).UTC().Format(time.RFC3339)
+		scope["until"] = time.UnixMilli(until).UTC().Format(time.RFC3339Nano)
 	}
 	return nil
 }
