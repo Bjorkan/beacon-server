@@ -144,11 +144,11 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_search_nodes", title: "Search nodes",
-			desc: "List nodes with filters: area, type, name, scope or poller role. Use it to browse or count nodes in an area. For one known node use beacon_get_node.",
+			desc: "List nodes with filters: area, type, name, scope or poller role. IATA membership means historically heard, not physical location. Use it to browse nodes; a page is not the total count. For one known node use beacon_get_node.",
 			args: with(areaArgs,
 				arg{name: "name", kind: "string", desc: "Partial, case-insensitive name."},
 				arg{name: "type", kind: "string", enum: []string{"companion", "repeater", "room_server", "sensor"}, desc: "Node type."},
-				arg{name: "scope", kind: "string", desc: "Transport scope name, e.g. #bc."},
+				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				arg{name: "poller", kind: "boolean", desc: "true for nodes that poll others, false for the rest."},
 				arg{name: "sort", kind: "string", enum: []string{"lastSeen", "name", "type", "neighbors"}, desc: "Order. Default lastSeen, newest first."},
 				arg{name: "order", kind: "string", enum: []string{"asc", "desc"}, desc: "Direction."},
@@ -169,6 +169,10 @@ func entityTools() []*tool {
 				if v, ok := a.boolean("poller"); ok {
 					q.Set("poller", strconv.FormatBool(v))
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/nodes", q)
 				if err != nil {
 					return nil, err
@@ -329,6 +333,10 @@ func entityTools() []*tool {
 				if err := area(a, q, scope); err != nil {
 					return nil, err
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/nodes/telemetry/latest", q)
 				if err != nil {
 					return nil, err
@@ -355,7 +363,7 @@ func entityTools() []*tool {
 				arg{name: "status", kind: "string", enum: []string{"online", "offline"}, desc: "Reported status."},
 				arg{name: "type", kind: "string", desc: "Observer software type, e.g. meshcoretomqtt."},
 				arg{name: "broker", kind: "string", desc: "MQTT broker name."},
-				arg{name: "scope", kind: "string", desc: "Transport scope name, e.g. #bc."},
+				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
@@ -368,6 +376,10 @@ func entityTools() []*tool {
 				for _, n := range []string{"name", "status", "type", "broker", "scope"} {
 					setStr(a, q, n, n)
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/observers", q)
 				if err != nil {
 					return nil, err
