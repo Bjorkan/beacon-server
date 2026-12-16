@@ -1,46 +1,49 @@
 # MCP P0/P1 implementation review
 
-This draft tracks the 21 P0/P1 items in the December 2026 Beacon MCP usability review. It contains implementation changes, not only a proposal. "Implemented" below means code is present, **not** that tests have passed.
+This draft tracks all 21 P0/P1 items in the December 2026 Beacon MCP usability review. The second implementation pass extends the first draft. **Code present is not equivalent to a passing build or test.** No item is marked verified.
 
 | Item | Implementation status | Remaining verification or work |
 |---|---|---|
-| P0-01 | Partial | Catalogue validation on primary traffic, network, node and observer searches and crossings; extend to every area-aware path, including raw operations where appropriate. |
-| P0-02 | Partial | Instructions and overview metadata distinguish historical hearing from physical placement. Reliable physical-boundary filtering, areaMatch, heardSince and area-local sort/last-heard are not implemented. |
-| P0-03 | Partial | Backfill rows carry observationId; lookahead provides hasMore and nextAfterObservationId; preserve repeated packet hashes. Initial head checkpoint and a safe concurrent-insert/replay strategy remain. Regenerate sqlc and integration-test. |
-| P0-04 | Partial | Coverage metadata, missing-hour semantics, weighted signal means, hourly distinct-hash count definition and payload-count discrepancy indicator. Consistent snapshot boundaries across all overview reads remain. |
-| P0-05 | Implemented, unverified | Only register subscription handlers when enabled. Verify modern/legacy protocol behavior on stateless HTTP. |
-| P0-06 | Partial | Redact observed no-rows driver error and give actionable region not_found. Audit remaining upstream error paths. |
-| P1-01 | Implemented, unverified | Scope breakdown orders by packet traffic before truncation, optional empty and hourly rows; verify all modes. |
-| P1-02 | Implemented, unverified | Explicit ask_user opt-in, re-resolve and check echoed choices, share original lookup/time budget. Verify MRTR wire flow and stale choices. |
-| P1-03 | Partial | HTTP retryAfterSeconds, normalized tool errors and effective rate limits. Audit classifications across all tools. |
-| P1-04 | Partial | Channel schema matches supported filters; effective raw-operation limits and parameter precedence documented. Remaining cross-parameter and format constraints. |
-| P1-05 | Partial | Effective REST query metadata on primary lists. Extend to remaining tools and distinguish lookahead/backend query parameters from public result limits. |
-| P1-06 | Partial | Shared structured output envelope expanded. Tool-specific data schemas remain. |
-| P1-07 | Partial | Optional field projection for nodes/observers and summaryOnly for selected lists; preserve identity and text fallback. Time-series aggregation and wider field support remain. |
-| P1-08 | Partial | Normal tool timestamps ISO 8601 UTC, including detailed/candidates; raw operations retain epoch-ms. Unit and radio/meshmapper conventions need a separate audit. |
+| P0-01 | Implemented on primary tool and raw-operation paths, unverified | Configured-area catalogue validation, per-call reuse, UNKNOWN_AREA and AREA_POSITION_MISSING reasons. Check every resource route and edge case, valid empty areas, mixed invalid code lists. |
+| P0-02 | Implemented with bounded search, unverified | Explicit heard_in/located_in, lastHeardInArea, heardSince, physical membership using configured GeoJSON and advertised coordinates. Physical mode scans global candidates a page at a time; sparse pages may require continuation. Up to four borders per call. Area-local sort requires a complete candidate set of at most 50; no misleading partial rank. Scalable database-side filtering/sorting remains. |
+| P0-03 | Partial | Observation IDs in REST and MCP backfill, limit+1 lookahead, explicit checkpoint (including zero), retained-history start, repeated-hash PostgreSQL fixture. No commit-order high-water guarantee: late concurrent inserts need a safe replay/stream strategy. Regenerate sqlc and test concurrency. |
+| P0-04 | Partial | Effective series bounds, temporal coverage, observer-hours, weighted reception means, daily aggregation. Overview pins payload breakdown start and explicitly discloses unknown upper bound and independent snapshots. Atomic/synchronized payload and overview window still needs backend support. |
+| P0-05 | Implemented disabled capability fix, unverified | Conditional subscription handlers and disabled/no-hub initialize regression. Modern enabled subscription notifications, filtering, disconnect and legacy stateless behavior remain to be tested. |
+| P0-06 | Implemented observed error translation, unverified | Region REST filters preserve HTTP 400 without driver details; MCP catalogue validation gives actionable not_found. Audit remaining upstream error paths. |
+| P1-01 | Implemented, unverified | Scope breakdown orders traffic before truncation, optional empty and hourly rows, known inventory total. |
+| P1-02 | Implemented, unverified | Explicit ask_user opt-in, re-resolve and check echoed choices, shared time/read budget, incomplete candidate sets do not auto-resolve. Test actual MRTR wire flow, stale candidates, and named options. |
+| P1-03 | Partial | HTTP retryAfterSeconds, normalized errors, effective request/concurrency limits and domain reasons. Full error classification and retry interoperability audit remains. |
+| P1-04 | Partial | Channel schema matches filters; effective raw-operation limits; precedence, route mode restrictions and global scope-detail limitations documented/validated. Remaining cross-parameter and format constraints. |
+| P1-05 | Partial | Effective query metadata on primary lists, raw operations, stats, route evidence and observer directory. Backfill/route lookahead distinguished from public limit. Audit remaining methods and server-implied defaults. |
+| P1-06 | Partial | Expanded envelope and targeted schemas for nodes, observers, packets, overview and series. Other tool-specific schemas and actual schema validation tests remain. |
+| P1-07 | Implemented core compact modes, unverified | Field projection, summaryOnly, includeSeries=false, daily UTC buckets and optional scope hourly detail. Tokenizer measurements and broader per-metric projection remain. |
+| P1-08 | Partial | Normal tool timestamps ISO 8601 UTC, including detailed/candidates; raw operations retain epoch-ms. Weighted SNR/RSSI from nested hourly values. Unit, radio and MeshMapper conventions remain. |
 | P1-09 | Partial | Accent-insensitive area search, explicit STO country/continent fallback with provenance. Additional aliases and deployment-specific region metadata remain. |
-| P1-10 | Partial | Exact scope matching documented on traffic search. Dynamic observer-type facets and didYouMean not implemented. |
-| P1-11 | Partial | Returned counts and known totals on relevant list results; backfill continuation. Database-wide total counts and uniform pagination remain. |
-| P1-12 | Partial | Temporal coverage and sample-weighted averages; no inferred universal battery/SNR thresholds. More per-tool quality and diagnostic context remain. |
-| P1-13 | Implemented, unverified | SDK cache hints for discovery/list calls (private, 300s), embedded skill resource reads (private, skill TTL), live resource reads uncached. Verify protocol and cache behavior. |
-| P1-14 | Implemented, unverified | Opt-in progress on selected multi-read tools, monotonic completed read counts and SDK notifications; SSE when enabled. Verify actual client interoperability and cancellation. |
-| P1-15 | Implemented, unverified | Reject comparisons of the same resolved node or canonical area and overlapping crossing sides. Test equivalent area sets and aliases. |
+| P1-10 | Implemented bounded suggestions/facets, unverified | Exact scope spellings preserved; verified case-fold alternatives offered only after an empty result if exact global scope absent. Optional observer-type facets sample up to 50 matching rows without the type filter; completeness is explicit. |
+| P1-11 | Partial | Returned counts, known totals only where justified, observation continuation, saved-route keyset pagination including timestamp ties and area/hop filter binding, candidate truncation. Database-wide counts and binding all other cursors remain. |
+| P1-12 | Partial | Temporal coverage, sample-weighted averages, observer-hours, observations per observer-hour, historical hearing vs placement, unknown position counts. More diagnostic context, freshness and measurement-source metadata remain. |
+| P1-13 | Implemented cache hints, unverified | Private discovery/list 300s, private embedded skill resource reads, live resources uncached. Test wire revisions and cache behavior. Existing public skill manifests contain static public documentation only. |
+| P1-14 | Implemented opt-in progress, unverified | Completed-read progress when token present, SSE only when configured. Test live client/proxy support, cancellation and notifications. |
+| P1-15 | Implemented, unverified | Reject equivalent IATA membership sets (including region aliases), same canonical node/observer and overlapping crossing sides. |
 
-## Compatibility
+## Compatibility and operational limits
 
-- New optional MCP config key: `progress: true` under `mcp`. Default false retains JSON-only responses. Enabling it switches the streamable HTTP handler to SSE responses; verify client and proxy support.
-- Default ambiguity handling now returns candidates. Interactive clients can use `onAmbiguous: "ask_user"`.
-- Normal tools return ISO timestamps even in detailed mode. The raw `beacon_call_operation` fallback keeps epoch-ms.
-- Scope breakdown hides scopes with explicitly zero packet traffic by default; `includeEmpty: true` restores inventory rows and `includeHourly: true` includes hourly detail.
-- Backfill pagination is by observation ID, not packet hash or commit time. Do not treat the returned checkpoint as a transactionally safe watermark. Clients may need replay and deduplication by observation ID.
-- No write tools or deployment changes are included.
+- New optional MCP config key: `progress: true` under `mcp`. Default false retains JSON-only responses. Enabling switches streamable HTTP to SSE.
+- Default ambiguity handling returns candidates. Interactive clients can use `onAmbiguous: "ask_user"`.
+- Normal tool timestamps are ISO 8601 UTC even in detailed mode. The raw `beacon_call_operation` fallback keeps epoch-ms.
+- Scope breakdown defaults to active scopes; `includeEmpty: true` restores inventory rows and `includeHourly: true` includes hourly detail.
+- Physical node search means the last advertised coordinates are inside configured borders, not independent GPS verification. Unknown positions are excluded and counted, never classified as outside. The existing read budget is retained; larger border unions must be split. For relative hearing cutoffs across pages, pass a fixed ISO timestamp and reuse all filters.
+- Saved routes use a timestamp + row-ID cursor bound to area/hop filters. Live data may change between pages. Route segment searches are still bounded rather than paginated.
+- Backfill uses observation ID, not hash or commit time. `afterObservationId: 0` starts with retained history. Deduplicate by observation ID; no transactionally safe watermark is promised.
+- Daily activity sums complete hourly buckets. Observer-hours are not distinct daily observers; missing/partial hours are never silently zero activity.
+- No production configuration changes, write tools, deployment or merge are included.
 
 ## Before merge
 
-- Run repository Go version (go.mod: 1.26.12), gofmt and the normal project generation and test procedures.
-- Regenerate sqlc from the amended query and compare generated output. The generated query/scan fields were updated manually in this draft; the generator has not been run.
-- Run `go test ./internal/mcp ./internal/config ./db ./internal/api` and the repository's full test/CI suite.
-- Run database-backed backfill tests (empty/full pages, repeated hashes, filtered rows, concurrent inserts) and real MCP wire tests for subscriptions, MRTR, cache hints, progress/cancellation and older clients.
-- Finish remaining items listed above or explicitly split them into follow-up PRs.
+- Run repository Go version (go.mod: 1.26.12), gofmt and normal generation/test procedures.
+- Regenerate sqlc from the amended query and compare generated output. Generated query/scan fields were updated manually; generator was not run.
+- Run `go test ./internal/mcp ./internal/borders ./internal/config ./db ./internal/api/handlers` and full CI. Run the existing PostgreSQL packet-summary regression with its test DSN.
+- Run database-backed backfill concurrency tests and actual MCP wire tests for subscriptions (enabled and legacy included), MRTR, cache hints, progress/cancellation and older clients.
+- Finish remaining items above or explicitly split them into follow-up PRs. Consider scalable SQL-backed physical searches and area-local sorting separately rather than presenting a bounded scan as full database coverage.
 
-Validation limitation: the editing environment could not resolve GitHub for cloning and only had Go 1.23.2. Regression tests were added and existing fixtures updated through the GitHub integration, but neither a build nor a test suite nor sqlc generation was executed locally. This PR must remain draft until validated.
+Validation limitation: this environment still cannot resolve GitHub for cloning and only has Go 1.23.2. The GitHub integration was used to read and update source. Regression tests and fixtures were added but no repository build, gofmt, tests, or sqlc generation were executed locally. This PR must remain draft until validated.
