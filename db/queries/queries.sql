@@ -1077,7 +1077,7 @@ LEFT JOIN LATERAL (
   SELECT observer_id, iata, path_length_byte, hash_size, hop_count, path_bytes
   FROM packet_observations
   WHERE packet_hash = p.packet_hash
-  ORDER BY heard_at DESC
+  ORDER BY heard_at DESC, id DESC
   LIMIT 1
 ) po ON true
 LEFT JOIN observers o ON o.id = po.observer_id
@@ -1087,12 +1087,12 @@ WHERE
   AND (COALESCE(cardinality(@route_types::smallint[]), 0) = 0 OR p.route_type = ANY(@route_types::smallint[]))
   AND (@since_ts::timestamptz IS NULL OR p.first_heard_at >= @since_ts)
   AND (@until_ts::timestamptz IS NULL OR p.first_heard_at <= @until_ts)
-  AND (@cursor_ts::timestamptz IS NULL OR p.last_heard_at < @cursor_ts)
+  AND (@cursor_ts::timestamptz IS NULL OR (p.last_heard_at, p.packet_hash) < (@cursor_ts, COALESCE(@cursor_hash::bytea, ''::bytea)))
   AND (COALESCE(cardinality(@scope_names::text[]), 0) = 0 OR ts.name = ANY(@scope_names::text[]))
   AND (COALESCE(cardinality(@iatas::bpchar[]), 0) = 0 OR EXISTS (
     SELECT 1 FROM packet_observations pi
     WHERE pi.packet_hash = p.packet_hash AND pi.iata = ANY(@iatas::bpchar[])))
-ORDER BY p.last_heard_at DESC
+ORDER BY p.last_heard_at DESC, p.packet_hash DESC
 LIMIT @page_limit;
 
 -- name: ListPacketsAfterID :many

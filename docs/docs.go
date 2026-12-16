@@ -6065,7 +6065,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Opaque nextPageCursor from a previous response; keeps millisecond ties and wins over cursor when both are sent. A region page served without nextPageCursor pages by cursor: there cursor wins, and a pageCursor sent alone pages by its millisecond. Ignored with hashPrefix, which pages by cursor",
+                        "description": "Opaque nextPageCursor from a previous response; keeps timestamp ties and wins over cursor when both are sent, including hashPrefix searches",
                         "name": "pageCursor",
                         "in": "query"
                     },

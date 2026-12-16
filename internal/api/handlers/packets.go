@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"context"
 	"bytes"
 	"encoding/hex"
 	"errors"
@@ -48,7 +49,7 @@ func PacketsRouter(reader api.Reader) http.Handler {
 //	@Param		since			query		int		false	"Filter by first_heard_at >= since (epoch ms)"
 //	@Param		until			query		int		false	"Filter by first_heard_at <= until (epoch ms)"
 //	@Param		cursor			query		int		false	"epoch ms of the last item: its last_heard_at, or its site-local heard_at when iatas, iata, region or regionId is set (with hashPrefix always last_heard_at). Prefer pageCursor where nextPageCursor is returned"
-//	@Param		pageCursor		query		string	false	"Opaque nextPageCursor from a previous response; keeps millisecond ties and wins over cursor when both are sent. A region page served without nextPageCursor pages by cursor: there cursor wins, and a pageCursor sent alone pages by its millisecond. Ignored with hashPrefix, which pages by cursor"
+//	@Param		pageCursor		query		string	false	"Opaque nextPageCursor from a previous response; keeps timestamp ties and wins over cursor when both are sent, including hashPrefix searches"
 //	@Param		limit			query		int		false	"Max results (default 50); must be positive, values above 200 are clamped" minimum(1) maximum(200)
 //	@Param		hashPrefix		query		string	false	"Match packets whose hash starts with this hex prefix (4-16 chars). Ordering and cursor use global last_heard_at even when iatas is set"
 //	@Success	200				{object}	api.PacketPage
@@ -130,13 +131,20 @@ func listPackets(reader api.Reader) http.HandlerFunc {
 				respondError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			page, err := reader.SearchPacketsByHashPrefix(r.Context(), lo, hi, payloadTypes, routeTypes, iatas, scopes, since, until, cursor, limit)
+			if exact, ok := reader.(interface {
+				SearchPacketsByHashPrefixPage(context.Context, []byte, []byte, []int16, []int16, []string, []string, time.Time, time.Time, int64, *api.PacketCursor, int32) (api.PacketPage, error)
+			}); ok {
+				packets, err = exact.SearchPacketsByHashPrefixPage(r.Context(), lo, hi, payloadTypes, routeTypes, iatas, scopes, since, until, cursor, pageCursor, limit)
+			} else {
+				// Legacy Reader implementations retain the original numeric API.
+				var page api.Page[api.PacketSummary]
+				page, err = reader.SearchPacketsByHashPrefix(r.Context(), lo, hi, payloadTypes, routeTypes, iatas, scopes, since, until, cursor, limit)
+				packets = api.PacketPage{Page: page}
+			}
 			if err != nil {
-				// This err shadows the outer one, so answer here; a hash search reads no read model.
 				respondReaderError(w, err, "internal server error")
 				return
 			}
-			packets = api.PacketPage{Page: page}
 		} else {
 			packets, err = reader.ListPackets(r.Context(), payloadTypes, routeTypes, iatas, scopes, since, until, cursor, pageCursor, limit)
 		}
