@@ -135,6 +135,7 @@ var envelopeSchema = map[string]any{
 	"properties": map[string]any{
 		"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}},
 		"summary": map[string]any{"type": "string"},
+		"reason": map[string]any{"type": "string"},
 		"scope": map[string]any{"type": "object"},
 		"data": map[string]any{},
 		"page": map[string]any{"type": "object", "properties": map[string]any{
@@ -150,6 +151,7 @@ var envelopeSchema = map[string]any{
 		"notes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		"error": map[string]any{"type": "object", "properties": map[string]any{
 			"code": map[string]any{"type": "string"},
+			"reason": map[string]any{"type": "string"},
 			"message": map[string]any{"type": "string"},
 			"retryAfterSeconds": map[string]any{"type": "integer"},
 		}, "required": []string{"code", "message"}},
@@ -301,7 +303,7 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 			slog.Error("mcp: tool failed", "component", "mcp", "tool", t.name, "error", err)
 		}
 		if ce.Code == codeNotFound {
-			env, outcome = &envelope{Status: "not_found", Summary: ce.Message}, "not_found"
+			env, outcome = &envelope{Status: "not_found", Summary: ce.Message, Reason: ce.Reason}, "not_found"
 		} else {
 			env, outcome = &envelope{Status: "error", Error: ce}, ce.Code
 		}
