@@ -130,3 +130,9 @@ func apiTools() []*tool {
 		})
 	return []*tool{list, call}
 }
+
+// operationListEntry is one row of beacon_list_operations.
+type operationListEntry struct {
+	ID      string `json:"id"`
+	Summary string `json:"summary"`
+}

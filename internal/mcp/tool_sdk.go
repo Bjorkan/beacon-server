@@ -30,7 +30,6 @@ type tool struct {
 	title    string
 	desc     string
 	schema   *jsonschema.Schema
-	output   *jsonschema.Resolved // full private output contract, see outputSchema
 	err      error
 	register func(*service, *sdk.Tool)
 }
@@ -142,7 +141,7 @@ func newTool[In any](name, title, description string, run func(context.Context, 
 			if !ok {
 				return toResult(&envelope{Status: "error", Error: &callError{Code: codeInternal, Message: "The server returned an invalid result."}}), nil, nil
 			}
-			if err := checkOutput(t.name, t.output, body); err != nil {
+			if err := checkResultContract(t.name, body); err != nil {
 				slog.ErrorContext(ctx, "mcp: tool result broke its status contract", "component", "mcp", "tool", t.name, "rule", err.Error())
 				return toResult(&envelope{Status: "error", Error: &callError{Code: codeInternal, Message: "The server returned an invalid result."}}), nil, nil
 			}

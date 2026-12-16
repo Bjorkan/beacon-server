@@ -423,3 +423,25 @@ func scopeBreakdown(raw []byte, a *getNetworkBreakdownInput, scope map[string]an
 	env.Notes = sh.appendNotes(env.Notes)
 	return env, nil
 }
+
+// serverInfoOutput is the data of beacon_get_server_info.
+type serverInfoOutput struct {
+	Server map[string]any `json:"server"`
+	MCP    mcpInfoOutput  `json:"mcp"`
+}
+
+type mcpInfoOutput struct {
+	Access                 string   `json:"access"`
+	DefaultLimit           int      `json:"defaultLimit"`
+	MaxLimit               int      `json:"maxLimit"`
+	LookupsPerCall         int      `json:"lookupsPerCall"`
+	CallTimeoutSecs        int      `json:"callTimeoutSecs"`
+	RequestsPerMinute      int      `json:"requestsPerMinute"`
+	MaxConcurrent          int      `json:"maxConcurrent"`
+	MaxConcurrentPerClient int      `json:"maxConcurrentPerClient"`
+	ProgressEnabled        bool     `json:"progressEnabled"`
+	RateLimitUnit          string   `json:"rateLimitUnit"`
+	Operations             int      `json:"operations"`
+	Tools                  []string `json:"tools"`
+	LiveSubscription       bool     `json:"liveSubscription"`
+}

@@ -8,9 +8,149 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
+
+// Each tool's success data model. The server advertises only the minimal
+// envelope, so these are checked against real tool output in tests: the
+// shared call helper applies checkOutput to every result.
+
+type entityOutput struct {
+	ID   string  `json:"id"`
+	Name *string `json:"name,omitempty"`
+}
+
+type nodeOutput struct {
+	ID              string  `json:"id"`
+	Name            *string `json:"name,omitempty"`
+	LastSeen        string  `json:"lastSeen,omitempty"`
+	LastHeardInArea *string `json:"lastHeardInArea,omitempty"`
+	LocationMatch   string  `json:"locationMatch,omitempty"`
+}
+
+type observerOutput struct {
+	ID           string `json:"id"`
+	ObserverType string `json:"observerType,omitempty"`
+}
+
+type packetOutput struct {
+	PacketHash       string `json:"packetHash"`
+	ObservationCount *int64 `json:"observationCount,omitempty"`
+}
+
+type messageOutput struct {
+	ID      int64   `json:"id"`
+	Content *string `json:"content,omitempty"`
+}
+
+type areaOutput struct {
+	IATA string `json:"iata"`
+}
+
+type regionOutput struct {
+	ID    int64    `json:"id"`
+	Slug  string   `json:"slug"`
+	IATAs []string `json:"iatas"`
+}
+
+type areaListOutput struct {
+	IATAs   []areaOutput   `json:"iatas"`
+	Regions []regionOutput `json:"regions"`
+}
+
+type countOutput struct {
+	Count int64 `json:"count"`
+}
+
+type overviewMetricsOutput struct {
+	Since             string `json:"since"`
+	Until             string `json:"until"`
+	TotalPackets      int64  `json:"totalPackets"`
+	TotalObservations int64  `json:"totalObservations"`
+	WindowHours       int    `json:"windowHours"`
+}
+
+type overviewQualityOutput struct {
+	Status          string `json:"status"`
+	PacketCountType string `json:"packetCountType"`
+}
+
+type overviewOutput struct {
+	Overview     overviewMetricsOutput `json:"overview"`
+	NodeTypes    []countOutput         `json:"nodeTypes"`
+	PayloadTypes []countOutput         `json:"payloadTypes"`
+	Quality      overviewQualityOutput `json:"quality"`
+}
+
+type seriesCountsOutput struct {
+	Observations  int64 `json:"observations"`
+	UniquePackets int64 `json:"uniquePackets"`
+}
+
+type seriesCoverageOutput struct {
+	Status        string `json:"status"`
+	CompleteHours int    `json:"completeHours"`
+	PartialHours  int    `json:"partialHours"`
+	MissingHours  int    `json:"missingHours"`
+}
+
+type seriesOutput struct {
+	Since    string               `json:"since"`
+	Until    string               `json:"until"`
+	Coverage seriesCoverageOutput `json:"coverage"`
+	Summary  seriesCountsOutput   `json:"summary"`
+}
+
+type activityOutput struct {
+	Summary map[string]any   `json:"summary"`
+	Points  []map[string]any `json:"points"`
+}
+
+type telemetryOutput struct {
+	Range  string           `json:"range"`
+	Points []map[string]any `json:"points"`
+}
+
+type pollingOutput struct {
+	PolledBy map[string]any `json:"polledBy"`
+	Polls    map[string]any `json:"polls"`
+}
+
+type traceOutput struct {
+	TraceTag string           `json:"traceTag"`
+	Packets  []map[string]any `json:"packets"`
+}
+
+// Continuation is reported in page, not in data.
+type routeEvidenceOutput struct {
+	Route map[string]any   `json:"route"`
+	Items []map[string]any `json:"items"`
+}
+
+type carriersOutput struct {
+	Packets  int64            `json:"packets"`
+	Carriers []map[string]any `json:"carriers"`
+}
+
+type crossingsOutput struct {
+	CrossingPackets int64            `json:"crossingPackets"`
+	Repeaters       []map[string]any `json:"repeaters"`
+}
+
+type reachOutput struct {
+	Packets    int64            `json:"packets"`
+	Areas      []map[string]any `json:"areas"`
+	Directions []map[string]any `json:"directions"`
+}
+
+type observerComparisonOutput struct {
+	Both         int64 `json:"both"`
+	OnlyA        int64 `json:"onlyA"`
+	OnlyB        int64 `json:"onlyB"`
+	TotalPackets int64 `json:"totalPackets"`
+}
 
 // Infer stable field types and required properties using the same library as
 // the MCP SDK. These are open, partial REST projections, not new REST DTOs.
@@ -149,26 +289,6 @@ func resultDataSchema(name string) any {
 	panic(fmt.Sprintf("missing MCP output contract for %s", name))
 }
 
-func allowsSummaryOnly(name string) bool {
-	switch name {
-	case "beacon_search_nodes", "beacon_search_observers", "beacon_search_packets", "beacon_get_network_breakdown":
-		return true
-	}
-	return false
-}
-
-var resultErrorCodes = []string{codeInvalidArgument, codeNotFound, codeDeadlineExceeded, codeTooLarge, codeExhausted, codeUnavailable, codeInternal}
-
-// envelopeSchema is the output schema every tool advertises. It is kept small
-// because clients send every tool definition with each model request; the
-// fields are described once, in the server instructions. The full per-tool
-// contract below is enforced on every result by checkOutput instead.
-var envelopeSchema = map[string]any{
-	"type":       "object",
-	"properties": map[string]any{"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}}},
-	"required":   []string{"status"},
-}
-
 // outputSchema is a tool's private output contract: the envelope fields and
 // the tool's success data model. Cross-field status rules are in
 // checkResultContract.
@@ -203,85 +323,24 @@ func resolveOutputSchema(name string) (*jsonschema.Resolved, error) {
 	return parsed.Resolve(nil)
 }
 
+var outputContracts sync.Map // tool name -> *jsonschema.Resolved
+
 // checkOutput applies a tool's full output contract to one result body.
-// Errors carry only a schema path or rule name, never a result value.
-func checkOutput(name string, schema *jsonschema.Resolved, body json.RawMessage) error {
-	if schema == nil {
-		return errors.New("missing output contract")
+func checkOutput(name string, body json.RawMessage) error {
+	cached, ok := outputContracts.Load(name)
+	if !ok {
+		resolved, err := resolveOutputSchema(name)
+		if err != nil {
+			return err
+		}
+		cached, _ = outputContracts.LoadOrStore(name, resolved)
 	}
 	var value any
 	if err := json.Unmarshal(body, &value); err != nil {
 		return errors.New("result is not JSON")
 	}
-	if err := schema.Validate(&value); err != nil {
-		return errors.New(schemaErrorPath(err))
+	if err := cached.(*jsonschema.Resolved).Validate(&value); err != nil {
+		return err
 	}
 	return checkResultContract(name, body)
-}
-
-// checkResultContract enforces the status rules that the advertised schema
-// leaves out. Messages name the violated rule only, never a result value.
-func checkResultContract(name string, body json.RawMessage) error {
-	var env struct {
-		Status      string           `json:"status"`
-		Summary     string           `json:"summary"`
-		Reason      string           `json:"reason"`
-		Data        json.RawMessage  `json:"data"`
-		DataOmitted bool             `json:"dataOmitted"`
-		Page        *pageInfo        `json:"page"`
-		Candidates  []map[string]any `json:"candidates"`
-		Error       *callError       `json:"error"`
-	}
-	if err := json.Unmarshal(body, &env); err != nil {
-		return errors.New("result is not a JSON object")
-	}
-	hasData := len(env.Data) != 0 && string(env.Data) != "null"
-	if env.Status != "error" && env.Error != nil {
-		return fmt.Errorf("status %q carries an error", env.Status)
-	}
-	if env.Status != "ambiguous" && len(env.Candidates) != 0 {
-		return fmt.Errorf("status %q carries candidates", env.Status)
-	}
-	if env.Status != "ok" && (hasData || env.DataOmitted) {
-		return fmt.Errorf("status %q carries data", env.Status)
-	}
-	switch env.Status {
-	case "ok":
-		switch {
-		case env.Summary == "":
-			return errors.New("ok result without summary")
-		case env.DataOmitted && (hasData || !allowsSummaryOnly(name)):
-			return errors.New("dataOmitted is not valid here")
-		case !env.DataOmitted && !hasData:
-			return errors.New("ok result without data")
-		}
-	case "not_found":
-		if env.Summary == "" {
-			return errors.New("not_found result without summary")
-		}
-	case "ambiguous":
-		if env.Summary == "" {
-			return errors.New("ambiguous result without summary")
-		}
-		if len(env.Candidates) == 0 && env.Reason != "CHOICE_DECLINED" {
-			return errors.New("ambiguous result without candidates")
-		}
-		for _, c := range env.Candidates {
-			id, _ := c["id"].(string)
-			hash, _ := c["packetHash"].(string)
-			if id == "" && hash == "" {
-				return errors.New("candidate without identity")
-			}
-		}
-	case "error":
-		if env.Error == nil || env.Error.Message == "" || !slices.Contains(resultErrorCodes, env.Error.Code) {
-			return errors.New("error result without a known code and message")
-		}
-	default:
-		return errors.New("unknown status")
-	}
-	if p := env.Page; p != nil && p.HasMore != (p.NextCursor != "") {
-		return errors.New("page.hasMore and page.nextCursor disagree")
-	}
-	return nil
 }

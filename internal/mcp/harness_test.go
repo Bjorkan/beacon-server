@@ -145,6 +145,11 @@ func call(t *testing.T, cs *sdk.ClientSession, name string, arguments map[string
 	if err != nil || json.Unmarshal(body, &structured) != nil || json.Unmarshal([]byte(text.Text), &textual) != nil || !reflect.DeepEqual(structured, textual) {
 		t.Fatalf("%s: structured content differs from text: %s vs %s", name, body, text.Text)
 	}
+	// The server advertises only the envelope; hold every real result to the
+	// tool's full output contract here.
+	if err := checkOutput(name, body); err != nil {
+		t.Fatalf("%s: result breaks its output contract: %v\n%s", name, err, body)
+	}
 	for _, block := range res.Content[1:] {
 		link, ok := block.(*sdk.ResourceLink)
 		if !ok || link.URI != env.Links["resource"] {

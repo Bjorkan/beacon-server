@@ -8,22 +8,17 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// outputCheck is a tool's full private output contract, as checkOutput applies it.
-type outputCheck struct {
-	name   string
-	schema *jsonschema.Resolved
-}
+// outputCheck names the tool whose full output contract checkOutput applies.
+type outputCheck struct{ name string }
 
 func resolveOutput(name string) (*outputCheck, error) {
-	resolved, err := resolveOutputSchema(name)
-	if err != nil {
+	if _, err := resolveOutputSchema(name); err != nil {
 		return nil, err
 	}
-	return &outputCheck{name: name, schema: resolved}, nil
+	return &outputCheck{name: name}, nil
 }
 
 func validateStructuredResult(check *outputCheck, result *sdk.CallToolResult) error {
@@ -34,7 +29,7 @@ func validateStructuredResult(check *outputCheck, result *sdk.CallToolResult) er
 	if !ok {
 		return fmt.Errorf("missing structured JSON result")
 	}
-	return checkOutput(check.name, check.schema, body)
+	return checkOutput(check.name, body)
 }
 
 func testTool(t *testing.T, name string) *tool {

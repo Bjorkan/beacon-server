@@ -6,6 +6,7 @@ package mcp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -186,18 +187,23 @@ func TestPageSchemaRequiresUsableContinuation(t *testing.T) {
 	}
 }
 
-func TestOutputContractErrorsNeverQuoteValues(t *testing.T) {
-	check, err := resolveOutput("beacon_get_route_evidence")
+func TestSchemaErrorPathNeverQuotesValues(t *testing.T) {
+	schema, err := resolveOutputSchema("beacon_get_route_evidence")
 	if err != nil {
 		t.Fatal(err)
 	}
 	secret := "upstream-secret-value"
-	body := json.RawMessage(`{"status":"ok","summary":"x","data":{"route":"` + secret + `","items":[]}}`)
-	err = checkOutput(check.name, check.schema, body)
+	var value any
+	if err := json.Unmarshal([]byte(`{"status":"ok","summary":"x","data":{"route":"`+secret+`","items":[]}}`), &value); err != nil {
+		t.Fatal(err)
+	}
+	err = schema.Validate(&value)
 	if err == nil {
 		t.Fatal("accepted a route that is not an object")
 	}
-	if strings.Contains(err.Error(), secret) || !strings.HasPrefix(err.Error(), "/") {
-		t.Fatalf("validation error is not a bare schema path: %q", err)
+	// The SDK wraps the validator error in the same way.
+	path := schemaErrorPath(fmt.Errorf("validating tool output: %w", err))
+	if strings.Contains(path, secret) || !strings.HasPrefix(path, "/") {
+		t.Fatalf("logged text is not a bare schema path: %q", path)
 	}
 }
