@@ -20,29 +20,7 @@ import (
 	"github.com/MeshCore-Beacon/beacon-server/internal/iatadb"
 )
 
-var countryCode = regexp.MustCompile(`^[A-Z]{2}// Copyright 2026 Beacon Contributors
-// SPDX-License-Identifier: AGPL-3.0-or-later
-
-package mcp
-
-import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"sort"
-	"net/url"
-	"regexp"
-	"strconv"
-	"strings"
-	"time"
-	"unicode"
-
-	"golang.org/x/text/unicode/norm"
-
-	"github.com/MeshCore-Beacon/beacon-server/internal/iatadb"
-)
-
-)
+var countryCode = regexp.MustCompile(`^[A-Z]{2}$`)
 
 func searchFold(v string) string {
 	return strings.ToLower(strings.Map(func(r rune) rune {
