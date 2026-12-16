@@ -172,17 +172,11 @@ func networkTools() []*tool {
 				for _, part := range [][2]string{{"overview", "/stats/overview"}, {"nodeTypes", "/stats/node-types"}, {"payloadTypes", "/stats/payload-breakdown"}} {
 					readQuery := q
 					if part[0] == "payloadTypes" {
-						// Pin the start to the overview window. The REST breakdown
-						// has no until parameter; quality metadata declares that limitation.
+						// Use exactly the overview's UTC window, never a new relative window.
 						overview, _ := out["overview"].(map[string]any)
 						readQuery = cloneQuery(q)
-						switch v := overview["since"].(type) {
-						case string:
-							if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
-								readQuery.Set("since", strconv.FormatInt(t.UnixMilli(), 10))
-							}
-						case json.Number:
-							readQuery.Set("since", v.String())
+						if err := pinPayloadWindow(readQuery, overview); err != nil {
+							return nil, err
 						}
 					}
 					raw, err := s.get(ctx, part[1], readQuery)
@@ -198,7 +192,7 @@ func networkTools() []*tool {
 				overview, _ := out["overview"].(map[string]any)
 				summary := fmt.Sprintf("Last 24 requested rolled hours; %d hours included. Packet counts sum hourly distinct hashes; observations count each hearing. Node types use historical area associations.", int(jsonNum(overview["windowHours"])))
 				addOverviewQuality(out)
-				notes := []string{"Overview and payload breakdown are separate reads. Payload breakdown starts at overview.since but its upper boundary is not independently exposed by REST. Node types have no time filter."}
+				notes := []string{"Overview and payload breakdown use the same explicit UTC window and complete rollup hours, but are separate reads; rollups may change between them. Node types have no time filter."}
 				if quality, ok := out["quality"].(map[string]any); ok && quality["payloadTotalMatchesOverview"] == false {
 					notes = append(notes, "Payload observation total differs from overview; do not treat these as one consistent snapshot.")
 				}
@@ -273,7 +267,7 @@ func networkTools() []*tool {
 				arg{name: "by", kind: "string", required: true,
 					enum: []string{"payload_type", "node_type", "radio_preset", "scope", "hourly_observations"},
 					desc: "What to split by. node_type and radio_preset do not accept since."},
-				argSince, argLimit, argDetail,
+				argSince, argUntil, argLimit, argDetail,
 				arg{name: "includeEmpty", kind: "boolean", desc: "Scope breakdown only: include scopes with no packets (default false)."},
 				arg{name: "includeHourly", kind: "boolean", desc: "Scope breakdown only: include hourly buckets (default false)."},
 				arg{name: "sort", kind: "string", enum: []string{"packetCount", "name"}, desc: "Scope breakdown only: descending packet count (default) or name."}),
@@ -283,6 +277,9 @@ func networkTools() []*tool {
 					return nil, err
 				}
 				by := a.str("by")
+				if a.has("until") && by != "payload_type" {
+					return nil, errInvalid("until is supported only for payload_type breakdown.")
+				}
 				if by != "scope" && (a.has("includeEmpty") || a.has("includeHourly") || a.has("sort")) {
 					return nil, errInvalid("includeEmpty, includeHourly and sort are for scope breakdown only.")
 				}
@@ -300,6 +297,7 @@ func networkTools() []*tool {
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, path, q)
 				if err != nil {
 					return nil, err
