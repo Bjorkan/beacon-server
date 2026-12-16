@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"strings"
 	"time"
@@ -252,13 +253,24 @@ func addSignalAverages(v any) {
 		if !has {
 			continue
 		}
-		sum, hasSum := row[prefix+"Sum"]
-		if jsonNum(samples) > 0 && hasSum && sum != nil {
-			row[prefix+"Avg"] = jsonNum(sum) / jsonNum(samples)
+		sum, sumOK := finiteNumber(row[prefix+"Sum"])
+		n, samplesOK := finiteNumber(samples)
+		if samplesOK && sumOK && n > 0 {
+			row[prefix+"Avg"] = sum / n
 		} else {
 			row[prefix+"Avg"] = nil
 		}
 	}
+}
+
+// finiteNumber distinguishes absent and malformed metrics from real zero.
+func finiteNumber(v any) (float64, bool) {
+	n, ok := v.(json.Number)
+	if !ok {
+		return 0, false
+	}
+	f, err := n.Float64()
+	return f, err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
 // Overview is assembled from separate REST reads; expose inconsistencies
@@ -273,7 +285,7 @@ func addOverviewQuality(data map[string]any) {
 	if hours >= 24 {
 		coverage = "complete"
 	} else if hours == 0 {
-		coverage = "missing"
+		coverage = "no_complete_hours"
 	}
 	quality := map[string]any{
 		"requestedHours": 24, "includedHours": hours, "status": coverage,
@@ -294,8 +306,9 @@ func addOverviewQuality(data map[string]any) {
 			total += jsonNum(row["count"])
 		}
 		quality["payloadObservationTotal"] = total
-		if n, ok := overview["totalObservations"]; ok {
-			quality["payloadTotalMatchesOverview"] = total == jsonNum(n)
+		if n, ok := finiteNumber(overview["totalObservations"]); ok {
+			quality["payloadTotalMatchesOverview"] = total == n
+			quality["payloadTotalComparison"] = "numeric_equality_only_not_snapshot_equivalence"
 		}
 	}
 	if n := jsonNum(overview["totalPackets"]); n > 0 {
@@ -334,24 +347,24 @@ func normalizeToolTimes(key string, v any) any {
 
 // compactStatsSeries retains the original window summary. Calendar-day
 // values are sums of complete hourly buckets, not distinct daily counts.
-func compactStatsSeries(env *envelope, a args) {
+func compactStatsSeries(env *envelope, a args) error {
 	data, ok := env.Data.(map[string]any)
 	if !ok {
-		return
+		return nil
 	}
 	hours, ok := data["hours"].([]any)
 	if !ok {
-		return
+		return nil
 	}
 	include, set := a.boolean("includeSeries")
 	if set && !include {
 		delete(data, "hours")
 		data["seriesIncluded"] = false
-		return
+		return nil
 	}
 	if a.str("interval") != "24h" {
 		data["interval"] = "1h"
-		return
+		return nil
 	}
 	days := []any{}
 	var day map[string]any
@@ -364,6 +377,7 @@ func compactStatsSeries(env *envelope, a args) {
 		}
 		day["completeHours"], day["missingHours"], day["partialHours"] = complete, missing, partial
 		day["requestedHours"] = complete + missing + partial
+		day["fullCalendarDay"] = complete+missing+partial == 24
 		switch {
 		case complete == 0 && partial == 0:
 			day["status"] = "missing"
@@ -376,8 +390,12 @@ func compactStatsSeries(env *envelope, a args) {
 			for _, prefix := range []string{"snr", "rssi"} {
 				n, _ := values[prefix+"Samples"].(float64)
 				if n > 0 {
-					sum, _ := values[prefix+"Sum"].(float64)
-					values[prefix+"Avg"] = sum / n
+					sum, ok := values[prefix+"Sum"].(float64)
+					if ok {
+						values[prefix+"Avg"] = sum / n
+					} else {
+						values[prefix+"Avg"] = nil
+					}
 				} else {
 					values[prefix+"Avg"] = nil
 				}
@@ -388,6 +406,10 @@ func compactStatsSeries(env *envelope, a args) {
 		}
 		days = append(days, day)
 	}
+	var previous time.Time
+	badHour := func() error {
+		return &callError{Code: codeInternal, Message: "Statistics contain malformed, duplicate or out-of-order hourly buckets."}
+	}
 	for _, v := range hours {
 		row, _ := v.(map[string]any)
 		var t time.Time
@@ -395,18 +417,22 @@ func compactStatsSeries(env *envelope, a args) {
 		case json.Number:
 			ms, err := raw.Int64()
 			if err != nil {
-				continue
+				return badHour()
 			}
 			t = time.UnixMilli(ms).UTC()
 		case string:
 			parsed, err := time.Parse(time.RFC3339Nano, raw)
 			if err != nil {
-				continue
+				return badHour()
 			}
 			t = parsed.UTC()
 		default:
-			continue
+			return badHour()
 		}
+		if !t.Equal(t.Truncate(time.Hour)) || !previous.IsZero() && !t.Equal(previous.Add(time.Hour)) {
+			return badHour()
+		}
+		previous = t
 		key := t.Format("2006-01-02")
 		if key != current {
 			finish()
@@ -425,14 +451,22 @@ func compactStatsSeries(env *envelope, a args) {
 					values[k] = old + jsonNum(n)
 				}
 			}
+			if n, ok := finiteNumber(hourValues["maxPathEntries"]); ok {
+				old, exists := values["maxPathEntries"].(float64)
+				if !exists || n > old {
+					values["maxPathEntries"] = n
+				}
+			}
 			if n, ok := hourValues["activeObservers"].(json.Number); ok {
 				old, _ := values["observerHours"].(float64)
 				values["observerHours"] = old + jsonNum(n)
 			}
 		case "partial":
 			partial++
-		default:
+		case "missing":
 			missing++
+		default:
+			return badHour()
 		}
 	}
 	finish()
@@ -440,4 +474,5 @@ func compactStatsSeries(env *envelope, a args) {
 	data["days"] = days
 	data["interval"] = "24h"
 	env.Notes = append(env.Notes, "Daily buckets group requested UTC hours only; a complete partial calendar day may have fewer than 24 requested hours. Packet counts sum hourly distinct hashes; observerHours sums active observers per complete hour.")
+	return nil
 }

@@ -255,7 +255,9 @@ func TestDailySeriesDoesNotInventDistinctDailyObservers(t *testing.T) {
 	}
 	env := &envelope{Data: sh.value}
 	addSeriesCoverage(env)
-	compactStatsSeries(env, args{"interval": "24h"})
+	if err := compactStatsSeries(env, args{"interval": "24h"}); err != nil {
+		t.Fatal(err)
+	}
 	data := env.Data.(map[string]any)
 	days := data["days"].([]any)
 	day := days[0].(map[string]any)
@@ -349,5 +351,29 @@ func TestLegacyRegionErrorSanitizedOnlyAtMCPBoundary(t *testing.T) {
 	ce, ok := err.(*callError)
 	if !ok || ce.Code != codeNotFound || ce.Reason != "UNKNOWN_AREA" || strings.Contains(ce.Message, "no rows") {
 		t.Fatalf("unsanitized error: %v", err)
+	}
+}
+
+func TestOverviewNoCompleteHoursDoesNotClaimMissing(t *testing.T) {
+	data := map[string]any{"overview": map[string]any{"windowHours": json.Number("0")}}
+	addOverviewQuality(data)
+	if data["quality"].(map[string]any)["status"] != "no_complete_hours" {
+		t.Fatalf("quality: %+v", data["quality"])
+	}
+}
+
+func TestDailyStatsRejectMalformedOrDuplicateHours(t *testing.T) {
+	for _, raw := range []string{
+		`{"hours":[{"hour":"invalid","status":"missing"}]}`,
+		`{"hours":[{"hour":1767225600000,"status":"missing"},{"hour":1767225600000,"status":"missing"}]}`,
+		`{"hours":[{"hour":1767225600000,"status":"invalid"}]}`,
+	} {
+		sh, err := shape(json.RawMessage(raw), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := compactStatsSeries(&envelope{Data: sh.value}, args{"interval": "24h"}); err == nil {
+			t.Fatalf("accepted malformed series: %s", raw)
+		}
 	}
 }

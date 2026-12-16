@@ -379,7 +379,9 @@ func statWindow(ctx context.Context, s *service, a args, path, summary string) (
 	}
 	if path == "/stats/series" {
 		addSeriesCoverage(env)
-		compactStatsSeries(env, a)
+		if err := compactStatsSeries(env, a); err != nil {
+			return nil, err
+		}
 	}
 	return env, nil
 }
