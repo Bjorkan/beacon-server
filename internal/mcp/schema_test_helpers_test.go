@@ -11,7 +11,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Resolve the same schema the client receives once per tool registration.
+// Resolve an advertised schema for catalogue contract tests.
 func resolveSchema(schema map[string]any) (*jsonschema.Resolved, error) {
 	body, err := json.Marshal(schema)
 	if err != nil {

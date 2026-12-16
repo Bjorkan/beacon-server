@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 const (
@@ -100,6 +99,20 @@ func with(base []arg, more ...arg) []arg {
 	return append(append([]arg{}, base...), more...)
 }
 
+func (t *tool) hasArg(name string) bool {
+	if t.typed != nil {
+		properties, _ := t.typed.schema["properties"].(map[string]any)
+		_, ok := properties[name]
+		return ok
+	}
+	for _, spec := range t.args {
+		if spec.name == name {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *tool) inputSchema() map[string]any {
 	if t.typed != nil {
 		return t.typed.schema
@@ -125,6 +138,7 @@ func (t *tool) inputSchema() map[string]any {
 		}
 		if a.kind == "object" {
 			p["additionalProperties"] = true
+			p["maxProperties"] = 40
 		}
 		if len(a.enum) > 0 {
 			p["enum"] = a.enum
@@ -188,7 +202,9 @@ func exactInteger(v any) (int64, bool) {
 	return i, i >= -(1<<53-1) && i <= 1<<53-1
 }
 
-// parse checks raw arguments against the tool's declared ones.
+// parse normalizes original wire arguments after SDK schema validation. Its
+// callers are the registered tool handler and its trusted choice-retry path.
+// Preserve exact integers and distinguish omission from false/zero.
 func (t *tool) parse(raw json.RawMessage) (args, error) {
 	in := map[string]any{}
 	if len(raw) > 0 && string(raw) != "null" {
@@ -196,75 +212,29 @@ func (t *tool) parse(raw json.RawMessage) (args, error) {
 			return nil, errInvalid("Arguments must be a JSON object.")
 		}
 	}
-	known := map[string]arg{}
-	for _, a := range t.args {
-		known[a.name] = a
-	}
 	out := args{}
-	for name, v := range in {
-		spec, ok := known[name]
-		if !ok {
-			return nil, errInvalid("%s has no argument %q.", t.name, name)
-		}
-		if v == nil {
-			return nil, errInvalid("%s cannot be null; omit it if unused.", name)
-		}
-		switch spec.kind {
-		case "integer":
-			if _, ok := v.(json.Number); !ok {
-				return nil, errInvalid("%s must be a JSON integer.", name)
-			}
-			value, ok := exactInteger(v)
-			if !ok {
-				return nil, errInvalid("%s must be a whole number within the safe integer range.", name)
-			}
-			n := int(value)
-			if int64(n) != value {
-				return nil, errInvalid("%s is outside the supported integer range.", name)
-			}
-			if (spec.min != 0 || spec.max != 0) && (n < spec.min || spec.max != 0 && n > spec.max) {
-				if spec.max != 0 {
-					return nil, errInvalid("%s must be between %d and %d.", name, spec.min, spec.max)
+	for _, spec := range t.args {
+		v, exists := in[spec.name]
+		if exists {
+			switch x := v.(type) {
+			case json.Number:
+				n, ok := exactInteger(x)
+				if !ok || int64(int(n)) != n {
+					return nil, errInvalid("%s must be a whole number within the safe integer range.", spec.name)
 				}
-				return nil, errInvalid("%s must be at least %d.", name, spec.min)
+				out[spec.name] = int(n)
+			case string:
+				if text := strings.TrimSpace(x); text != "" {
+					out[spec.name] = text
+				}
+			case bool, map[string]any:
+				out[spec.name] = x
+			default:
+				return nil, errInvalid("%s has an unsupported value.", spec.name)
 			}
-			out[name] = n
-		case "boolean":
-			b, ok := v.(bool)
-			if !ok {
-				return nil, errInvalid("%s must be true or false.", name)
-			}
-			out[name] = b
-		case "object":
-			obj, ok := v.(map[string]any)
-			if !ok {
-				return nil, errInvalid("%s must be an object.", name)
-			}
-			if len(obj) > 40 {
-				return nil, errInvalid("%s has too many entries.", name)
-			}
-			out[name] = obj
-		default:
-			s, ok := v.(string)
-			if !ok {
-				return nil, errInvalid("%s must be a string.", name)
-			}
-			if max := spec.maxLen(); utf8.RuneCountInString(s) > max {
-				return nil, errInvalid("%s is too long.", name)
-			}
-			s = strings.TrimSpace(s)
-			if s == "" {
-				continue
-			}
-			if len(spec.enum) > 0 && !contains(spec.enum, s) {
-				return nil, errInvalid("%s must be one of: %s.", name, strings.Join(spec.enum, ", "))
-			}
-			out[name] = s
 		}
-	}
-	for _, a := range t.args {
-		if a.required && !out.has(a.name) {
-			return nil, errInvalid("%s needs %q.", t.name, a.name)
+		if spec.required && !out.has(spec.name) {
+			return nil, errInvalid("%s needs %q.", t.name, spec.name)
 		}
 	}
 	return out, nil

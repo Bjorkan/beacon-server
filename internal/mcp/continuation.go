@@ -51,12 +51,7 @@ func checkRegionContinuation(ctx context.Context, codes []string) error {
 
 func prepareContinuation(t *tool, a args, now time.Time, original ...args) (continuation, error) {
 	var c continuation
-	for _, spec := range t.args {
-		if spec.name == "cursor" {
-			c.enabled = true
-			break
-		}
-	}
+	c.enabled = t.hasArg("cursor")
 	if !c.enabled {
 		return c, nil
 	}

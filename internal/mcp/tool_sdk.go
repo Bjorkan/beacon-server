@@ -27,7 +27,7 @@ type typedRegistration struct {
 	register func(*service, *tool, *sdk.Tool)
 }
 
-func typedTool[In any](t *tool, convert func(In) args) *tool {
+func typedTool[In any](t *tool, convert func(In) args, constraints ...arg) *tool {
 	schema, err := jsonschema.For[In](nil)
 	reg := &typedRegistration{err: err}
 	t.typed = reg
@@ -37,6 +37,10 @@ func typedTool[In any](t *tool, convert func(In) args) *tool {
 	// The SDK's inference supports types, required fields and descriptions.
 	// Retain the existing public string bounds and routing annotations.
 	for name, property := range schema.Properties {
+		// Optional pointers track presence; the public schema still rejects null.
+		if len(property.Types) == 2 && property.Types[0] == "null" {
+			property.Type, property.Types = property.Types[1], nil
+		}
 		if property.Type != "string" {
 			continue
 		}
@@ -53,6 +57,28 @@ func typedTool[In any](t *tool, convert func(In) args) *tool {
 			property.Extra = map[string]any{"x-mcp-header": "Region"}
 		case "operation":
 			property.Extra = map[string]any{"x-mcp-header": "Operation"}
+		}
+	}
+	for _, constraint := range constraints {
+		property := schema.Properties[constraint.name]
+		if property == nil {
+			reg.err = errors.New("constraint references a missing input field: " + constraint.name)
+			return t
+		}
+		if len(constraint.enum) != 0 {
+			property.Enum = make([]any, len(constraint.enum))
+			for i, value := range constraint.enum {
+				property.Enum[i] = value
+			}
+			property.MaxLength = nil
+		}
+		if constraint.min != 0 || constraint.max != 0 {
+			minimum := float64(constraint.min)
+			property.Minimum = &minimum
+			if constraint.max != 0 {
+				maximum := float64(constraint.max)
+				property.Maximum = &maximum
+			}
 		}
 	}
 	body, err := json.Marshal(schema)
@@ -73,11 +99,24 @@ func registerSDK[In any](s *service, t *tool, definition *sdk.Tool, convert func
 			normalized = convert(in)
 			// Empty optional strings are absent, matching the existing tools.
 			for key, value := range normalized {
-				if text, ok := value.(string); ok {
-					if text = strings.TrimSpace(text); text == "" {
+				switch v := value.(type) {
+				case string:
+					if text := strings.TrimSpace(v); text == "" {
 						delete(normalized, key)
 					} else {
 						normalized[key] = text
+					}
+				case *int:
+					if v == nil {
+						delete(normalized, key)
+					} else {
+						normalized[key] = *v
+					}
+				case *bool:
+					if v == nil {
+						delete(normalized, key)
+					} else {
+						normalized[key] = *v
 					}
 				}
 			}

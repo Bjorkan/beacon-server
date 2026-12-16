@@ -154,6 +154,7 @@ func (s *service) runToolArgs(ctx context.Context, t *tool, c caller, a, filterA
 	}
 	return env, nil
 }
+
 // registerTools adds every tool in a fixed order, so the list is the same for every client.
 func (s *service) registerTools() error {
 	for _, t := range allTools() {
@@ -168,6 +169,10 @@ func allTools() []*tool {
 	var all []*tool
 	for _, group := range [][]*tool{networkTools(), entityTools(), trafficTools(), moreTools(), apiTools()} {
 		for _, t := range group {
+			if t.typed != nil {
+				all = append(all, t)
+				continue
+			}
 			// Add optional arguments once, without mutating a slice during iteration.
 			interactive := false
 			for _, a := range t.args {

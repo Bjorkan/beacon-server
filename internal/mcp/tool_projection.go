@@ -3,9 +3,7 @@
 
 package mcp
 
-import (
-	"strings"
-)
+import "strings"
 
 // projectRows is deliberately limited to list identity fields, not path or
 // evidence results. Callers must explicitly ask to omit data.

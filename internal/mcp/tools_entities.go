@@ -108,6 +108,62 @@ func (s *service) packetLinks(hash string) map[string]any {
 var nodeArgs = with(areaArgs, argNode, argDetail)
 var observerArgs = with(areaArgs, argObserver, argDetail)
 
+// Optional numeric and boolean fields use pointers to distinguish absence
+// from explicit false or zero. typedTool removes null from their schemas.
+type searchNodesInput struct {
+	IATA        string `json:"iata,omitempty" jsonschema:"Comma-separated IATAs."`
+	Region      string `json:"region,omitempty" jsonschema:"Region slug."`
+	AreaMatch   string `json:"areaMatch,omitempty" jsonschema:"heard_in: historical hearing (default); located_in: advert coordinates inside borders, sparse pages. Requires area."`
+	HeardSince  string `json:"heardSince,omitempty" jsonschema:"heard_in only: last hearing within the selected area at or after this age or ISO timestamp."`
+	Name        string `json:"name,omitempty" jsonschema:"Partial, case-insensitive name."`
+	Type        string `json:"type,omitempty" jsonschema:"Node type."`
+	Scope       string `json:"scope,omitempty" jsonschema:"Exact scope name, e.g. #bc."`
+	Poller      *bool  `json:"poller,omitempty" jsonschema:"true for nodes that poll others, false for the rest."`
+	Sort        string `json:"sort,omitempty" jsonschema:"Default lastSeen. lastHeardInArea requires area and at most 50 candidates."`
+	Order       string `json:"order,omitempty" jsonschema:"Direction."`
+	Limit       *int   `json:"limit,omitempty" jsonschema:"Rows, 1-50."`
+	Cursor      string `json:"cursor,omitempty" jsonschema:"page.nextCursor; same filters."`
+	Detail      string `json:"detail,omitempty" jsonschema:"Concise or detailed."`
+	Fields      string `json:"fields,omitempty" jsonschema:"Comma-separated fields; identity retained."`
+	SummaryOnly *bool  `json:"summaryOnly,omitempty" jsonschema:"Omit rows, not a total count."`
+}
+
+func (in searchNodesInput) arguments() args {
+	return args{
+		"iata": in.IATA, "region": in.Region, "areaMatch": in.AreaMatch,
+		"heardSince": in.HeardSince, "name": in.Name, "type": in.Type,
+		"scope": in.Scope, "poller": in.Poller, "sort": in.Sort, "order": in.Order,
+		"limit": in.Limit, "cursor": in.Cursor, "detail": in.Detail,
+		"fields": in.Fields, "summaryOnly": in.SummaryOnly,
+	}
+}
+
+type searchObserversInput struct {
+	IATA              string `json:"iata,omitempty" jsonschema:"Comma-separated IATAs."`
+	Region            string `json:"region,omitempty" jsonschema:"Region slug."`
+	Name              string `json:"name,omitempty" jsonschema:"Partial, case-insensitive display name."`
+	Status            string `json:"status,omitempty" jsonschema:"Reported status."`
+	Type              string `json:"type,omitempty" jsonschema:"Exact observer software type, e.g. meshcoretomqtt. Types are open-ended."`
+	IncludeTypeFacets *bool  `json:"includeTypeFacets,omitempty" jsonschema:"Sample observer software types within the other filters (up to 50 rows, without type or cursor). Not a global count."`
+	Broker            string `json:"broker,omitempty" jsonschema:"MQTT broker name."`
+	Scope             string `json:"scope,omitempty" jsonschema:"Exact scope name, e.g. #bc."`
+	Limit             *int   `json:"limit,omitempty" jsonschema:"Rows, 1-50."`
+	Cursor            string `json:"cursor,omitempty" jsonschema:"page.nextCursor; same filters."`
+	Detail            string `json:"detail,omitempty" jsonschema:"Concise or detailed."`
+	Fields            string `json:"fields,omitempty" jsonschema:"Comma-separated fields; identity retained."`
+	SummaryOnly       *bool  `json:"summaryOnly,omitempty" jsonschema:"Omit rows, not a total count."`
+}
+
+func (in searchObserversInput) arguments() args {
+	return args{
+		"iata": in.IATA, "region": in.Region, "name": in.Name,
+		"status": in.Status, "type": in.Type, "includeTypeFacets": in.IncludeTypeFacets,
+		"broker": in.Broker, "scope": in.Scope, "limit": in.Limit,
+		"cursor": in.Cursor, "detail": in.Detail, "fields": in.Fields,
+		"summaryOnly": in.SummaryOnly,
+	}
+}
+
 func entityTools() []*tool {
 	return []*tool{
 		{
@@ -193,19 +249,9 @@ func entityTools() []*tool {
 					Summary: strconv.Itoa(total) + " match(es). Pass an id to the other tools."}, nil
 			},
 		},
-		{
+		typedTool(&tool{
 			name: "beacon_search_nodes", title: "Search nodes",
 			desc: "Browse nodes by area, type, name, scope or poller role; page counts are not totals.",
-			args: with(areaArgs,
-				arg{name: "areaMatch", kind: "string", enum: []string{"heard_in", "located_in"}, desc: "heard_in: historical hearing (default); located_in: advert coordinates inside borders, sparse pages. Requires area."},
-				arg{name: "heardSince", kind: "string", desc: "heard_in only: last hearing within the selected area at or after this age or ISO timestamp."},
-				arg{name: "name", kind: "string", desc: "Partial, case-insensitive name."},
-				arg{name: "type", kind: "string", enum: []string{"companion", "repeater", "room_server", "sensor"}, desc: "Node type."},
-				arg{name: "scope", kind: "string", desc: "Exact scope name, e.g. #bc."},
-				arg{name: "poller", kind: "boolean", desc: "true for nodes that poll others, false for the rest."},
-				arg{name: "sort", kind: "string", enum: []string{"lastSeen", "name", "type", "neighbors", "lastHeardInArea"}, desc: "Default lastSeen. lastHeardInArea requires area and at most 50 candidates."},
-				arg{name: "order", kind: "string", enum: []string{"asc", "desc"}, desc: "Direction."},
-				argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
 				if err := area(a, q, scope); err != nil {
@@ -227,7 +273,12 @@ func entityTools() []*tool {
 				}
 				return s.searchNodesWithArea(ctx, a, q, scope)
 			},
-		},
+		}, searchNodesInput.arguments,
+			argLimit,
+			arg{name: "areaMatch", enum: []string{"heard_in", "located_in"}},
+			arg{name: "type", enum: []string{"companion", "repeater", "room_server", "sensor"}},
+			arg{name: "sort", enum: []string{"lastSeen", "name", "type", "neighbors", "lastHeardInArea"}},
+			arg{name: "order", enum: []string{"asc", "desc"}},),
 		{
 			name: "beacon_get_node", title: "Get a node",
 			desc: "Node identity, type, advertised location, last seen, clock, neighbors and polling.",
@@ -410,17 +461,9 @@ func entityTools() []*tool {
 				return env, nil
 			},
 		},
-		{
+		typedTool(&tool{
 			name: "beacon_search_observers", title: "Search observers",
 			desc: "Browse observers by area, status, type, broker, name or scope; status is last reported.",
-			args: with(areaArgs,
-				arg{name: "name", kind: "string", desc: "Partial, case-insensitive display name."},
-				arg{name: "status", kind: "string", enum: []string{"online", "offline"}, desc: "Reported status."},
-				arg{name: "type", kind: "string", desc: "Exact observer software type, e.g. meshcoretomqtt. Types are open-ended."},
-				arg{name: "includeTypeFacets", kind: "boolean", desc: "Sample observer software types within the other filters (up to 50 rows, without type or cursor). Not a global count."},
-				arg{name: "broker", kind: "string", desc: "MQTT broker name."},
-				arg{name: "scope", kind: "string", desc: "Exact scope name, e.g. #bc."},
-				argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
 				if err := area(a, q, scope); err != nil {
@@ -449,7 +492,9 @@ func entityTools() []*tool {
 				}
 				return env, nil
 			},
-		},
+		}, searchObserversInput.arguments,
+			argLimit,
+			arg{name: "status", enum: []string{"online", "offline"}},),
 		{
 			name: "beacon_get_observer", title: "Get an observer",
 			desc: "Observer identity, area, status, radio settings, firmware, brokers, battery and uptime.",

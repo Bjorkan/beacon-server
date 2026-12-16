@@ -9,33 +9,62 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestAdvertisedInputTypesAndLength(t *testing.T) {
-	tool := &tool{name: "test", args: []arg{
-		argLimit, argCursor,
-		{name: "flag", kind: "boolean"},
-		{name: "name", kind: "string"},
-		{name: "parameters", kind: "object"},
-	}}
-	for _, raw := range []string{
-		`{"limit":"2"}`,
-		`{"flag":"true"}`,
-		`{"parameters":"{}"}`,
-		`{"name":null}`,
+	f := newFakeReads()
+	f.json("/nodes", `{"items":[],"hasMore":false}`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"beacon_search_nodes", map[string]any{"limit": "2"}},
+		{"beacon_search_nodes", map[string]any{"poller": "true"}},
+		{"beacon_search_nodes", map[string]any{"poller": nil}},
+		{"beacon_search_nodes", map[string]any{"name": nil}},
+		{"beacon_search_nodes", map[string]any{"limit": 51}},
+		{"beacon_search_nodes", map[string]any{"limit": json.Number("1.00000000000000001")}},
+		{"beacon_search_packets", map[string]any{"limit": json.Number("1.00000000000000001")}},
+		{"beacon_call_operation", map[string]any{"operation": "nodes.neighbors", "parameters": "{}"}},
+		{"beacon_get_server_info", map[string]any{"detail": "unknown"}},
+		{"beacon_list_areas", map[string]any{"search": strings.Repeat("å", 257)}},
+		{"beacon_search_nodes", map[string]any{"unknown": true}},
 	} {
-		if _, err := tool.parse(json.RawMessage(raw)); err == nil {
-			t.Errorf("accepted schema-incompatible arguments: %s", raw)
+		env, res := call(t, cs, tc.tool, tc.args)
+		if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument {
+			t.Errorf("%s: accepted invalid arguments: %+v", tc.tool, env)
 		}
 	}
-	props := tool.inputSchema()["properties"].(map[string]any)
-	if props["cursor"].(map[string]any)["maxLength"] != maxCursorLen {
-		t.Fatal("cursor length not advertised")
+	if f.count() != 0 {
+		t.Fatal("invalid arguments reached the REST adapter")
 	}
-	name := strings.Repeat("å", 256)
-	body, _ := json.Marshal(map[string]any{"name": name, "limit": 2, "flag": true, "parameters": map[string]any{}})
-	if _, err := tool.parse(body); err != nil {
-		t.Fatalf("valid unicode or typed input rejected: %v", err)
+	env, res := call(t, cs, "beacon_search_nodes", map[string]any{"name": strings.Repeat("å", 256), "limit": 2, "poller": false})
+	if res.IsError || env.Status != "ok" || f.last(t).URL.Query().Get("poller") != "false" {
+		t.Fatalf("valid unicode or false value rejected: %+v", env)
+	}
+	for _, tool := range allTools() {
+		if tool.name == "beacon_search_nodes" {
+			props := tool.inputSchema()["properties"].(map[string]any)
+			if props["cursor"].(map[string]any)["maxLength"] != float64(maxCursorLen) {
+				t.Fatal("cursor length not advertised")
+			}
+		}
+	}
+}
+
+func TestSDKOutputValidationPreservesErrorEnvelope(t *testing.T) {
+	f := newFakeReads()
+	f.json("/nodes", `{"items":[{"id":123,"name":"private validation fixture"}],"hasMore":false}`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	env, res := call(t, cs, "beacon_search_nodes", nil)
+	if !res.IsError || env.Error == nil || env.Error.Code != codeInternal {
+		t.Fatalf("malformed output escaped SDK validation: %+v", env)
+	}
+	if strings.Contains(env.Error.Message, "private validation fixture") {
+		t.Fatal("SDK diagnostics leaked upstream data")
 	}
 }
 
@@ -156,5 +185,22 @@ func TestPhysicalSearchFillsSparsePagesWithoutSkippingMatches(t *testing.T) {
 	env, res = call(t, cs, "beacon_search_nodes", args)
 	if res.IsError || count(env.Data) != 1 || env.Page == nil || env.Page.HasMore || env.Data.([]any)[0].(map[string]any)["id"] != "00000000-0000-0000-0000-000000000004" {
 		t.Fatalf("next page lost or repeated matches: %+v", env)
+	}
+}
+
+func TestSDKPreservesLargeIntegerOutput(t *testing.T) {
+	f := newFakeReads()
+	f.json("/nodes/"+nodeA+"/neighbors", `[{"counter":9007199254740993}]`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	_, res := call(t, cs, "beacon_call_operation", map[string]any{
+		"operation": "nodes.neighbors",
+		"parameters": map[string]any{"nodeId": nodeA},
+	})
+	if res.IsError {
+		t.Fatalf("large integer result rejected: %+v", res)
+	}
+	text, ok := res.Content[0].(*sdk.TextContent)
+	if !ok || !strings.Contains(text.Text, "9007199254740993") {
+		t.Fatalf("large integer lost precision: %+v", res.Content)
 	}
 }
