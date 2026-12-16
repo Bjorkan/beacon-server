@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestPinPayloadWindow(t *testing.T) {
+func TestPinPayloadStart(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		data    map[string]any
@@ -24,14 +24,14 @@ func TestPinPayloadWindow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := url.Values{"iatas": {"JKG"}}
-			err := pinPayloadWindow(q, tc.data)
+			err := pinPayloadStart(q, tc.data)
 			if tc.wantErr {
 				if err == nil || q.Has("since") || q.Has("until") {
 					t.Fatalf("invalid window accepted or query modified: %v (%v)", q, err)
 				}
 				return
 			}
-			if err != nil || q.Get("since") != "1767225600000" || q.Get("until") != "1767312000000" || q.Get("iatas") != "JKG" {
+			if err != nil || q.Get("since") != "1767225600000" || q.Has("until") || q.Get("iatas") != "JKG" {
 				t.Fatalf("query %v: %v", q, err)
 			}
 		})
