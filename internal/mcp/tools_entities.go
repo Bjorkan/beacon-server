@@ -18,6 +18,9 @@ func nodeFor(ctx context.Context, s *service, a args) (*entity, *envelope, error
 	if err := area(a, q, map[string]any{}); err != nil {
 		return nil, nil, err
 	}
+	if err := s.validateAreaQuery(ctx, q); err != nil {
+		return nil, nil, err
+	}
 	e, env, err := s.resolveNode(ctx, a.str("node"), q)
 	return e, choice(env, "node"), err
 }
@@ -25,6 +28,9 @@ func nodeFor(ctx context.Context, s *service, a args) (*entity, *envelope, error
 func observerFor(ctx context.Context, s *service, a args) (*entity, *envelope, error) {
 	q := url.Values{}
 	if err := area(a, q, map[string]any{}); err != nil {
+		return nil, nil, err
+	}
+	if err := s.validateAreaQuery(ctx, q); err != nil {
 		return nil, nil, err
 	}
 	e, env, err := s.resolveObserver(ctx, a.str("observer"), q)
@@ -70,13 +76,17 @@ func entityTools() []*tool {
 			name: "beacon_find_entity", title: "Find a node or observer",
 			desc: "Look up nodes or observers by name, UUID or public key and get their IDs. Use this when the user names something and you need to know which one, or whether it exists. Returns up to 5 matches of each kind.",
 			args: with(areaArgs,
-				arg{name: "query", kind: "string", required: true, desc: "Name (partial is fine), UUID, or public key or key prefix."},
+				arg{name: "query", kind: "string", required: true, desc: "Name (partial is fine), UUID, or public key or key prefix of at least 6 hex characters. Area filters narrow name/key lookup; UUID lookup is global."},
 				arg{name: "kind", kind: "string", enum: []string{"any", "node", "observer"}, desc: "What to look for. Default any."}),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{}, map[string]any{"query": a.str("query")}
 				if err := area(a, q, scope); err != nil {
 					return nil, err
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
+				scope["effectiveQuery"] = q
 				kind := a.str("kind")
 				out := map[string]any{}
 				total := 0
