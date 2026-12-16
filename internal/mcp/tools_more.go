@@ -64,6 +64,9 @@ func moreTools() []*tool {
 					if err != nil {
 						return nil, err
 					}
+					if side == "areaB" && scope["areaA"] == label {
+						return nil, errInvalid("areaA and areaB must be distinct.")
+					}
 					part := map[string]any{"area": label}
 					for _, read := range [][2]string{{"overview", "/stats/overview"}, {"nodeTypes", "/stats/node-types"}} {
 						raw, err := s.get(ctx, read[1], q)
@@ -79,7 +82,7 @@ func moreTools() []*tool {
 					out[side], scope[side] = part, label
 				}
 				return &envelope{Data: out, Scope: scope,
-					Summary: "Two independent snapshots of the last 24 rolled hours. Coverage differs between areas, so read observation counts with care."}, nil
+					Summary: "Two independent snapshots of up to 24 rolled hours; see each windowHours. Packet counts sum hourly distinct hashes. Node counts reflect historical area association, not physical placement."}, nil
 			},
 		},
 		{
@@ -99,6 +102,9 @@ func moreTools() []*tool {
 					e, env, err := s.resolveNode(ctx, a.str(side), nil)
 					if e == nil {
 						return choice(env, side), err
+					}
+					if side == "nodeB" && scope["nodeAId"] == e.ID {
+						return nil, errInvalid("nodeA and nodeB must be distinct.")
 					}
 					part := map[string]any{}
 					for _, read := range []struct {
