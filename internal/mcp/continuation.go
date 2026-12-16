@@ -22,7 +22,7 @@ type continuation struct {
 	entityArg string
 }
 
-func prepareContinuation(t *tool, a args, now time.Time) (continuation, error) {
+func prepareContinuation(t *tool, a args, now time.Time, original ...args) (continuation, error) {
 	var c continuation
 	for _, spec := range t.args {
 		if spec.name == "cursor" {
@@ -39,8 +39,12 @@ func prepareContinuation(t *tool, a args, now time.Time) (continuation, error) {
 	case "beacon_list_observer_adverts":
 		c.entityArg = "observer"
 	}
-	filters := make(args, len(a))
-	for k, v := range a {
+	filterArgs := a
+	if len(original) > 0 {
+		filterArgs = original[0]
+	}
+	filters := make(args, len(filterArgs))
+	for k, v := range filterArgs {
 		switch k {
 		case "cursor", "limit", "detail", "fields", "summaryOnly", "includeTypeFacets", "onAmbiguous":
 			// Presentation and page size do not determine the candidate set.

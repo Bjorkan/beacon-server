@@ -343,6 +343,9 @@ func TestCallOperation(t *testing.T) {
 		{"operation": "nodes.neighbors"},
 		{"operation": "nodes.list", "parameters": map[string]any{"limit": 500}},
 		{"operation": "nodes.list", "parameters": map[string]any{"sort": "password"}},
+		{"operation": "messages.list", "parameters": map[string]any{"channelID": 1, "channelHash": "ab"}},
+		{"operation": "messages.list", "parameters": map[string]any{"channelID": 2147483648}},
+		{"operation": "messages.list", "parameters": map[string]any{"channelHash": "xyz"}},
 	}
 	for i, args := range bad {
 		if env, res := call(t, cs, "beacon_call_operation", args); !res.IsError || env.Error.Code != codeInvalidArgument {

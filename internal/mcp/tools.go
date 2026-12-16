@@ -293,7 +293,7 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 	defer cancel()
 	raw, env, _, err := s.applyChoice(t, req)
 	if err == nil && env == nil {
-		env, err = s.runTool(ctx, t, c, raw)
+		env, err = s.runTool(ctx, t, c, raw, req.Params.Arguments)
 	}
 	if err == nil && raw != nil {
 		if ask := s.askWhich(t, env, req, raw); ask != nil {
@@ -328,7 +328,7 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 	return toResult(env)
 }
 
-func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMessage) (*envelope, error) {
+func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMessage, original ...json.RawMessage) (*envelope, error) {
 	a, err := t.parse(raw)
 	if err != nil {
 		return nil, err
@@ -336,7 +336,14 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 	if _, err := projectionFields(a); err != nil {
 		return nil, err
 	}
-	continuation, err := prepareContinuation(t, a, time.Now())
+	filterArgs := a
+	if len(original) > 0 {
+		filterArgs, err = t.parse(original[0])
+		if err != nil {
+			return nil, err
+		}
+	}
+	continuation, err := prepareContinuation(t, a, time.Now(), filterArgs)
 	if err != nil {
 		return nil, err
 	}
@@ -511,7 +518,12 @@ func window(a args, q url.Values, scope map[string]any, defSince time.Duration, 
 	return nil
 }
 
+const maxUpstreamCursorLen = 700
+
 func encodeCursor(key, value string) string {
+	if value == "" || len(value) > maxUpstreamCursorLen {
+		return ""
+	}
 	return base64.RawURLEncoding.EncodeToString([]byte(key + "=" + value))
 }
 
@@ -524,7 +536,7 @@ func applyCursor(a args, q url.Values) error {
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	key, value, ok := strings.Cut(string(raw), "=")
-	if err != nil || !ok || value == "" || len(value) > 700 || (key != "cursor" && key != "pageCursor") {
+	if err != nil || !ok || value == "" || len(value) > maxUpstreamCursorLen || (key != "cursor" && key != "pageCursor") {
 		return errInvalid("cursor is not valid. Pass page.nextCursor from the previous call unchanged.")
 	}
 	q.Set(key, value)

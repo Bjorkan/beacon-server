@@ -71,6 +71,21 @@ func apiTools() []*tool {
 			if err != nil {
 				return nil, err
 			}
+			if op.ID == "messages.list" {
+				id, hash := query.Get("channelID"), query.Get("channelHash")
+				if id != "" && hash != "" {
+					return nil, errInvalid("Give channelID or channelHash, not both.")
+				}
+				if id != "" {
+					n, err := strconv.ParseInt(id, 10, 32)
+					if err != nil || n <= 0 {
+						return nil, errInvalid("channelID must be a positive 32-bit integer.")
+					}
+				}
+				if hash != "" && (len(hash) != 2 || !hexSpec.MatchString(hash)) {
+					return nil, errInvalid("channelHash must be one hex byte.")
+				}
+			}
 			if err := s.validateAreaQuery(ctx, query); err != nil {
 				return nil, err
 			}

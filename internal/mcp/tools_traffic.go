@@ -213,6 +213,9 @@ func trafficTools() []*tool {
 				if a.has("channelId") && a.has("channelHash") {
 					return nil, errInvalid("Give channelId or channelHash, not both.")
 				}
+				if hash := a.str("channelHash"); hash != "" && (len(hash) != 2 || !hexSpec.MatchString(hash)) {
+					return nil, errInvalid("channelHash must be one hex byte.")
+				}
 				if a.has("afterId") {
 					for _, n := range []string{"channelId", "channelHash", "since", "cursor"} {
 						if a.has(n) {

@@ -5,6 +5,8 @@ package mcp
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -121,5 +123,35 @@ func TestInvalidProjectionDoesNotReadREST(t *testing.T) {
 	env, res := call(t, cs, "beacon_search_nodes", map[string]any{"fields": "id,,name"})
 	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument || f.count() != 0 {
 		t.Fatalf("invalid projection: %+v, reads=%d", env, f.count())
+	}
+}
+
+func TestContinuationAfterElicitationUsesOriginalFilters(t *testing.T) {
+	tl := &tool{name: "beacon_list_node_packets", args: []arg{argCursor, argNode}}
+	now := time.Now()
+	original := args{"node": "ridge"}
+	selected := args{"node": nodeA}
+	c, err := prepareContinuation(tl, selected, now, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := &envelope{Scope: map[string]any{"nodeId": nodeA}, Page: &pageInfo{HasMore: true, NextCursor: encodeCursor("cursor", "123")}}
+	if err := c.finish(env); err != nil {
+		t.Fatal(err)
+	}
+	next := args{"node": "ridge", "cursor": env.Page.NextCursor}
+	if _, err := prepareContinuation(tl, next, now); err != nil || next.str("node") != nodeA {
+		t.Fatalf("resume: %v, %v", next, err)
+	}
+}
+
+func TestCursorEncoderRejectsUnusableLength(t *testing.T) {
+	value := strings.Repeat("a", maxUpstreamCursorLen)
+	q := url.Values{}
+	if err := applyCursor(args{"cursor": encodeCursor("pageCursor", value)}, q); err != nil || q.Get("pageCursor") != value {
+		t.Fatalf("valid boundary cursor: %v", err)
+	}
+	if encodeCursor("pageCursor", value+"a") != "" {
+		t.Fatal("encoder emitted a cursor the decoder rejects")
 	}
 }
