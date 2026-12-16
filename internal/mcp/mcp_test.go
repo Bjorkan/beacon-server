@@ -139,7 +139,7 @@ func TestRateLimitIsPerClient(t *testing.T) {
 func TestGetNodeShapesTheAnswer(t *testing.T) {
 	f := newFakeReads()
 	neighbors := strings.Repeat(`{"id":"`+nodeB+`","name":"n"},`, 12)
-	f.json("/nodes/"+nodeA, `{"id":"`+nodeA+`","name":"Hill\u0007 Top\nRepeater","lastSeen":1767225600000,"metadata":{"x":1},"neighborIds":["a"],"lat":null,"neighbors":[`+strings.TrimSuffix(neighbors, ",")+`]}`)
+	f.json("/nodes/"+nodeA, `{"id":"`+nodeA+`","name":"Hill\u0007 Top\nRepeater","lastSeen":1767225600000,"metadata":{"x":1},"neighborIds":["`+nodeB+`"],"lat":null,"neighbors":[`+strings.TrimSuffix(neighbors, ",")+`]}`)
 	f.json("/nodes/"+nodeA+"/polling", `{"polled":true,"latestReadingAt":1767225600000}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	env, res := call(t, connect(t, srv.URL, ""), "beacon_get_node", map[string]any{"node": nodeA})
@@ -204,7 +204,7 @@ func TestAmbiguousNameReturnsCandidates(t *testing.T) {
 	if env.Status != "ok" {
 		t.Errorf("exact name: status %q", env.Status)
 	}
-	f.json("/nodes", `{"items":[]}`)
+	f.json("/nodes", `{"items":[],"hasMore":false}`)
 	env, res = call(t, cs, "beacon_get_node", map[string]any{"node": "nobody"})
 	if env.Status != "not_found" || res.IsError {
 		t.Errorf("no match: status %q", env.Status)
@@ -302,7 +302,7 @@ func TestSearchBuildsTheQueryAndPages(t *testing.T) {
 
 func TestUnpagedListIsCutAndSaysSo(t *testing.T) {
 	f := newFakeReads()
-	f.json("/stats/top-nodes", "["+strings.TrimSuffix(strings.Repeat(`{"nodeName":"n"},`, 30), ",")+"]")
+	f.json("/stats/top-nodes", "["+strings.TrimSuffix(strings.Repeat(`{"nodeId":"`+nodeA+`","nodeName":"n","observationCount":1},`, 30), ",")+"]")
 	srv := newTestServer(t, testConfig(t, nil), f)
 	env, _ := call(t, connect(t, srv.URL, ""), "beacon_get_rankings", map[string]any{"metric": "nodes", "limit": 10})
 	if len(env.Data.([]any)) != 10 {
@@ -315,7 +315,7 @@ func TestUnpagedListIsCutAndSaysSo(t *testing.T) {
 
 func TestReadsCarryTheClientAddressAndNoKey(t *testing.T) {
 	f := newFakeReads()
-	f.json("/info", `{}`)
+	f.json("/info", `{"serverVersion":"9.9.9","features":{"polling":true,"accounts":"off"},"display":{"temperatureUnit":"c","distanceUnit":"metric"},"limits":{"atlas":20}}`)
 	srv := newTestServer(t, privateConfig(t), f)
 	call(t, connect(t, srv.URL, testKey), "beacon_get_server_info", nil)
 	r := f.last(t)
@@ -329,7 +329,7 @@ func TestReadsCarryTheClientAddressAndNoKey(t *testing.T) {
 
 func TestCallOperation(t *testing.T) {
 	f := newFakeReads()
-	f.json("/nodes/"+nodeA+"/neighbors", "["+strings.TrimSuffix(strings.Repeat(`{"id":"x"},`, 60), ",")+"]")
+	f.json("/nodes/"+nodeA+"/neighbors", "["+strings.TrimSuffix(strings.Repeat(`{"id":"`+nodeB+`"},`, 60), ",")+"]")
 	srv := newTestServer(t, testConfig(t, nil), f)
 	cs := connect(t, srv.URL, "")
 	env, _ := call(t, cs, "beacon_call_operation", map[string]any{"operation": "nodes.neighbors", "parameters": map[string]any{"nodeId": nodeA}})
@@ -364,7 +364,7 @@ func TestCallOperation(t *testing.T) {
 
 func TestOversizedAnswerBecomesAnError(t *testing.T) {
 	f := newFakeReads()
-	f.json("/stats/series", `{"points":"`+strings.Repeat("x", 10)+`","pad":[`+strings.TrimSuffix(strings.Repeat(`"`+strings.Repeat("y", 300)+`",`, 400), ",")+`]}`)
+	f.json("/stats/series", `{"since":1767225600000,"until":1767229200000,"hours":[{"hour":1767225600000,"status":"complete","values":{"observations":1,"uniquePackets":1,"activeObservers":1}}],"summary":{"observations":1,"uniquePackets":1},"pad":[`+strings.TrimSuffix(strings.Repeat(`"`+strings.Repeat("y", 300)+`",`, 400), ",")+`]}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	env, res := call(t, connect(t, srv.URL, ""), "beacon_get_stats_series", map[string]any{"since": "7d"})
 	if !res.IsError || env.Error.Code != codeTooLarge {
@@ -428,7 +428,7 @@ func TestPromptsQuoteTheirArguments(t *testing.T) {
 func TestCompletionSuggestsAreas(t *testing.T) {
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"YOW"},{"iata":"YUL"},{"iata":"SEA"}]`)
-	f.json("/regions", `[{"slug":"yukon"},{"slug":"east"}]`)
+	f.json("/regions", `[{"slug":"yukon","id":1,"iatas":[]},{"slug":"east","id":2,"iatas":[]}]`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	res, err := connect(t, srv.URL, "").Complete(context.Background(), &sdk.CompleteParams{
 		Ref: &sdk.CompleteReference{Type: "ref/prompt", Name: "area_health"}, Argument: sdk.CompleteParamsArgument{Name: "area", Value: "yu"},
@@ -561,7 +561,7 @@ func TestLimits(t *testing.T) {
 // One HTTP request can carry several calls, so each read must be charged on its own.
 func TestEveryReadIsCharged(t *testing.T) {
 	f := newFakeReads()
-	f.json("/info", `{}`)
+	f.json("/info", `{"serverVersion":"9.9.9","features":{"polling":true,"accounts":"off"},"display":{"temperatureUnit":"c","distanceUnit":"metric"},"limits":{"atlas":20}}`)
 	srv := newTestServer(t, testConfig(t, func(c *config.MCPConfig) { c.RequestsPerMinute = 4 }), f)
 	one := `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"beacon_get_server_info","arguments":{}}}`
 	batch := "[" + fmt.Sprintf(one, 1)
@@ -606,14 +606,14 @@ func TestParseWhen(t *testing.T) {
 	}
 }
 
-func TestEmptyReadIsAnEmptyAnswer(t *testing.T) {
+func TestDocumentedNoContentMeansMissingBorder(t *testing.T) {
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"YOW"}]`)
-	f.json("/iatas/YOW/border", "")
+	f.fail("/iatas/YOW/border", http.StatusNoContent, "")
 	srv := newTestServer(t, testConfig(t, nil), f)
 	env, res := call(t, connect(t, srv.URL, ""), "beacon_call_operation", map[string]any{"operation": "iatas.border", "parameters": map[string]any{"iata": "YOW"}})
-	if env.Status != "ok" || res.IsError || env.Data != nil {
-		t.Errorf("empty read: %q %v", env.Status, env.Data)
+	if env.Status != "not_found" || res.IsError || env.Data != nil {
+		t.Errorf("missing border: %q %v", env.Status, env.Data)
 	}
 }
 
@@ -644,7 +644,7 @@ func TestLongCursorSurvivesTheRoundTrip(t *testing.T) {
 	long := strings.Repeat("Ab0-", 125) // 500 characters, near the REST maximum
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"YOW"}]`)
-	f.json("/routes/YOW/"+strings.Repeat("a", 32)+"/observations", `{"items":[{"id":1}],"hasMore":true,"nextPageCursor":"`+long+`","route":{"id":7}}`)
+	f.json("/routes/YOW/"+strings.Repeat("a", 32)+"/observations", `{"items":[{"id":1}],"hasMore":true,"nextPageCursor":"`+long+`","route":{"id":7,"iata":"YOW","pathKey":"`+strings.Repeat("a", 32)+`"}}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	cs := connect(t, srv.URL, "")
 	args := map[string]any{"iata": "YOW", "pathKey": strings.Repeat("a", 32), "range": "168h"}
@@ -792,7 +792,7 @@ func TestSignedChoiceUsesPresentedIDsAndOriginalArguments(t *testing.T) {
 func TestUnknownAreaOverviewResourceIsNotFound(t *testing.T) {
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"YOW"}]`)
-	f.json("/stats/overview", `{"windowHours":24}`)
+	f.json("/stats/overview", `{"since":1767225600000,"until":1767312000000,"windowHours":24,"totalPackets":5,"totalObservations":10}`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	if _, err := cs.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: "beacon://iatas/XXX/overview"}); err == nil {
 		t.Fatal("unknown area resource unexpectedly succeeded")

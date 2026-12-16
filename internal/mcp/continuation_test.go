@@ -14,7 +14,7 @@ import (
 func TestContinuationBindsToolFiltersAndRelativeWindow(t *testing.T) {
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"YOW"},{"iata":"YUL"}]`)
-	f.json("/packets", `{"items":[{"packetHash":"a"}],"hasMore":true,"nextPageCursor":"rest-page"}`)
+	f.json("/packets", `{"items":[{"packetHash":"aabbccdd"}],"hasMore":true,"nextPageCursor":"rest-page"}`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, res := call(t, cs, "beacon_search_packets", map[string]any{"iata": "YOW", "since": "24h"})
 	if res.IsError || env.Page == nil || env.Page.NextCursor == "" {
@@ -103,8 +103,8 @@ func TestChannelFiltersRejectedBeforeREST(t *testing.T) {
 // A name is a lookup hint, not a stable paging identity.
 func TestEntityContinuationPinsResolvedUUID(t *testing.T) {
 	f := newFakeReads()
-	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"ridge"}]}`)
-	f.json("/nodes/"+nodeA+"/observations", `{"items":[{"id":1}],"hasMore":true,"nextCursor":1}`)
+	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"ridge"}],"hasMore":false}`)
+	f.json("/nodes/"+nodeA+"/observations", `{"items":[{"id":1,"packetHash":"aabbccdd"}],"hasMore":true,"nextCursor":1}`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, res := call(t, cs, "beacon_list_node_packets", map[string]any{"node": "ridge"})
 	if res.IsError || env.Page == nil || env.Page.NextCursor == "" {
@@ -159,7 +159,7 @@ func TestCursorEncoderRejectsUnusableLength(t *testing.T) {
 func TestRegionMembershipChangeInvalidatesContinuation(t *testing.T) {
 	f := newFakeReads()
 	f.json("/regions", `[{"id":1,"slug":"east","iatas":["YOW","YUL"]}]`)
-	f.json("/packets", `{"items":[{"packetHash":"a"}],"hasMore":true,"nextPageCursor":"rest-page"}`)
+	f.json("/packets", `{"items":[{"packetHash":"aabbccdd"}],"hasMore":true,"nextPageCursor":"rest-page"}`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, res := call(t, cs, "beacon_search_packets", map[string]any{"region": "east"})
 	if res.IsError || env.Page == nil || env.Page.NextCursor == "" {
@@ -181,7 +181,7 @@ func TestRegionMembershipChangeInvalidatesContinuation(t *testing.T) {
 
 func TestPacketContinuationPinsDefaultUpperBoundAndDisclosesTimestampCursor(t *testing.T) {
 	f := newFakeReads()
-	f.json("/packets", `{"items":[{"packetHash":"a"}],"hasMore":true,"nextCursor":1767225600000}`)
+	f.json("/packets", `{"items":[{"packetHash":"aabbccdd"}],"hasMore":true,"nextCursor":1767225600000}`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, res := call(t, cs, "beacon_search_packets", map[string]any{"hashPrefix": "aabb"})
 	if res.IsError || env.Page == nil || env.Page.NextCursor == "" || env.Scope["paginationMode"] != "timestamp_only" {

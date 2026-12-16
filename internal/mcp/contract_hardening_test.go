@@ -54,7 +54,7 @@ func TestAdvertisedInputTypesAndLength(t *testing.T) {
 	}
 }
 
-func TestSDKOutputValidationPreservesErrorEnvelope(t *testing.T) {
+func TestMalformedRESTPreservesErrorEnvelope(t *testing.T) {
 	f := newFakeReads()
 	f.json("/nodes", `{"items":[{"id":123,"name":"private validation fixture"}],"hasMore":false}`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
@@ -77,7 +77,7 @@ func TestEntityResolutionRejectsMalformedPages(t *testing.T) {
 			t.Errorf("accepted malformed entity page: %s", raw)
 		}
 	}
-	for _, raw := range []string{`{"items":[]}`, `{"items":null,"hasMore":false}`} {
+	for _, raw := range []string{`{"items":[],"hasMore":false}`, `{"items":null,"hasMore":false}`} {
 		if rows, more, err := decodeEntityPage(json.RawMessage(raw)); err != nil || more || len(rows) != 0 {
 			t.Fatalf("valid empty page: %s: %v", raw, err)
 		}
@@ -195,7 +195,7 @@ func TestPhysicalSearchFillsSparsePagesWithoutSkippingMatches(t *testing.T) {
 
 func TestSDKPreservesLargeIntegerOutput(t *testing.T) {
 	f := newFakeReads()
-	f.json("/nodes/"+nodeA+"/neighbors", `[{"counter":9007199254740993}]`)
+	f.json("/nodes/"+nodeA+"/neighbors", `[{"id":"`+nodeB+`","counter":9007199254740993}]`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	_, res := call(t, cs, "beacon_call_operation", map[string]any{
 		"operation": "nodes.neighbors",

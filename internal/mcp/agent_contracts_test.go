@@ -15,7 +15,7 @@ import (
 func TestUnknownAreasDoNotBecomeZeroTraffic(t *testing.T) {
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"YOW","lat":45.3,"lon":-75.6}]`)
-	f.json("/regions", `[{"slug":"east"}]`)
+	f.json("/regions", `[{"slug":"east","id":1,"iatas":[]}]`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	for _, tc := range []struct {
 		tool string
@@ -57,7 +57,7 @@ func TestPacketBackfillDoesNotInventCheckpoint(t *testing.T) {
 		if q.Get("limit") != "3" || q.Get("afterObservationId") != "10" {
 			t.Errorf("backfill query: %v", q)
 		}
-		return 200, `[{"packetHash":"a"},{"packetHash":"a"},{"packetHash":"b"}]`
+		return 200, `[{"packetHash":"aabbccdd"},{"packetHash":"aabbccdd"},{"packetHash":"bbccddee"}]`
 	}
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, _ := call(t, cs, "beacon_search_packets", map[string]any{"afterObservationId": 10, "limit": 2})
@@ -65,7 +65,7 @@ func TestPacketBackfillDoesNotInventCheckpoint(t *testing.T) {
 		t.Fatalf("backfill page: %+v", env)
 	}
 	for _, v := range env.Data.([]any) {
-		if v.(map[string]any)["packetHash"] != "a" {
+		if v.(map[string]any)["packetHash"] != "aabbccdd" {
 			t.Fatalf("observation rows were not preserved: %+v", env.Data)
 		}
 	}
@@ -135,7 +135,7 @@ func TestProgressCountsOnlyCompletedReadsBeforeCancellation(t *testing.T) {
 func TestCompareSameCanonicalNode(t *testing.T) {
 	f := newFakeReads()
 	f.json("/nodes/"+nodeA, `{"id":"`+nodeA+`"}`)
-	f.json("/nodes/"+nodeA+"/activity", `{}`)
+	f.json("/nodes/"+nodeA+"/activity", `{"summary":{"heard":0},"points":[]}`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, res := call(t, cs, "beacon_compare_nodes", map[string]any{"nodeA": nodeA, "nodeB": strings.ToUpper(nodeA)})
 	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument || f.count() != 0 {
@@ -156,7 +156,7 @@ func TestNodeAreaSearchSeparatesHearingAndLocation(t *testing.T) {
 		if r.URL.Query().Has("iatas") {
 			t.Errorf("physical search must not apply historical hearing prefilter: %v", r.URL.Query())
 		}
-		return 200, `{"items":[` + outside + `,` + inside + `,{"id":"unknown"}],"hasMore":false}`
+		return 200, `{"items":[` + outside + `,` + inside + `,{"id":"00000000-0000-0000-0000-000000000003"}],"hasMore":false}`
 	}
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, _ := call(t, cs, "beacon_search_nodes", map[string]any{"iata": "YOW"})
@@ -195,7 +195,7 @@ func TestAreaComparisonRejectsEquivalentMembership(t *testing.T) {
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"YOW"}]`)
 	f.json("/regions", `[{"id":1,"slug":"east","iatas":["YOW"]}]`)
-	f.json("/stats/overview", `{"windowHours":24}`)
+	f.json("/stats/overview", `{"since":1767225600000,"until":1767312000000,"windowHours":24,"totalPackets":5,"totalObservations":10}`)
 	f.json("/stats/node-types", `[]`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, res := call(t, cs, "beacon_compare_areas", map[string]any{"areaA": "YOW", "areaB": "EAST"})

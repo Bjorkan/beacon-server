@@ -19,7 +19,7 @@ import (
 
 func TestAmbiguousNameAsksTheUserWhenTheClientCan(t *testing.T) {
 	f := newFakeReads()
-	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"Ridge North"},{"id":"`+nodeB+`","name":"Ridge South"}]}`)
+	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"Ridge North"},{"id":"`+nodeB+`","name":"Ridge South"}],"hasMore":false}`)
 	f.json("/nodes/"+nodeB, `{"id":"`+nodeB+`","name":"Ridge South"}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 
@@ -182,11 +182,11 @@ func TestEventURIs(t *testing.T) {
 
 func TestComparisonSupportsSuccessiveInteractiveChoices(t *testing.T) {
 	f := newFakeReads()
-	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"North"},{"id":"`+nodeB+`","name":"South"}]}`)
+	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"North"},{"id":"`+nodeB+`","name":"South"}],"hasMore":false}`)
 	f.json("/nodes/"+nodeA, `{"id":"`+nodeA+`"}`)
 	f.json("/nodes/"+nodeB, `{"id":"`+nodeB+`"}`)
-	f.json("/nodes/"+nodeA+"/activity", `{}`)
-	f.json("/nodes/"+nodeB+"/activity", `{}`)
+	f.json("/nodes/"+nodeA+"/activity", `{"summary":{"heard":0},"points":[]}`)
+	f.json("/nodes/"+nodeB+"/activity", `{"summary":{"heard":0},"points":[]}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	var asked atomic.Int32
 	c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, &sdk.ClientOptions{

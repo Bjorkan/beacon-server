@@ -31,7 +31,7 @@ func TestPacketCandidatePageRejectsMalformedData(t *testing.T) {
 			t.Errorf("accepted malformed packet page: %s", raw)
 		}
 	}
-	for _, raw := range []string{`{"items":[],"hasMore":false}`, `{"items":[{"packetHash":"aabbccdd"}]}`} {
+	for _, raw := range []string{`{"items":[],"hasMore":false}`, `{"items":[{"packetHash":"aabbccdd"}],"hasMore":false}`} {
 		if _, _, err := decodePacketCandidates(json.RawMessage(raw), "aabb"); err != nil {
 			t.Errorf("rejected valid packet page: %s: %v", raw, err)
 		}
@@ -130,7 +130,7 @@ func TestOutputStatusContracts(t *testing.T) {
 		}
 	}
 	for _, env := range []*envelope{
-		{Status: "ok", Data: []any{}},
+		{Status: "ok", Summary: "No matches.", Data: []any{}},
 		{Status: "ok", DataOmitted: true, Summary: "Rows omitted."},
 		{Status: "error", Error: &callError{Code: codeInternal, Message: "Failed."}},
 		{Status: "not_found", Summary: "No match."},

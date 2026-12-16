@@ -16,6 +16,8 @@ func TestMalformedListResponsesAreNotZeroResults(t *testing.T) {
 		`{"items":[],"hasMore":"true"}`,
 		`{"items":null,"hasMore":true}`,
 		`{"unexpected":[]}`,
+		`{"items":[]}`,
+		`{"items":[{"id":"x"}],"hasMore":true}`,
 	} {
 		if env, err := respondList(json.RawMessage(raw), listOptions{}, nil, "row(s)"); err == nil {
 			t.Errorf("malformed response accepted: %s: %+v", raw, env)

@@ -17,7 +17,7 @@ func TestProgressNotificationsOverHTTP(t *testing.T) {
 	f := newFakeReads()
 	for _, id := range []string{nodeA, nodeB} {
 		f.json("/nodes/"+id, `{"id":"`+id+`"}`)
-		f.json("/nodes/"+id+"/activity", `{}`)
+		f.json("/nodes/"+id+"/activity", `{"summary":{"heard":0},"points":[]}`)
 	}
 	srv := newTestServer(t, testConfig(t, func(c *config.MCPConfig) { c.Progress = true }), f)
 	updates := make(chan sdk.ProgressNotificationParams, 8)
@@ -53,7 +53,7 @@ func TestProgressNotificationsOverHTTP(t *testing.T) {
 
 func TestPrivateDiscoveryAndReadCachePolicyOverHTTP(t *testing.T) {
 	f := newFakeReads()
-	f.json("/info", `{"version":"test"}`)
+	f.json("/info", `{"serverVersion":"9.9.9","features":{"polling":true,"accounts":"off"},"display":{"temperatureUnit":"c","distanceUnit":"metric"},"limits":{"atlas":20}}`)
 	srv := newTestServer(t, privateConfig(t), f)
 	cs := connect(t, srv.URL, testKey)
 	ctx := context.Background()
