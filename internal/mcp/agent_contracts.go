@@ -147,52 +147,9 @@ func (s *service) validateAreaSides(ctx context.Context, a, b string, position b
 	return s.validateAreaCodes(ctx, a+","+b, position)
 }
 
-// backfillResult advances only to the last delivered observation ID.
-// Sequence allocation is not commit ordering; this is an ID-based checkpoint.
-func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelope, error) {
-	sh, err := shape(raw, a.detailed())
-	if err != nil {
-		return nil, err
-	}
-	rows, ok := sh.value.([]any)
-	if !ok {
-		return nil, &callError{Code: codeInternal, Message: "Backfill returned an unexpected result."}
-	}
-	previous := int64(a.integer("afterObservationId", 0))
-	checkpoint := previous
-	for i, value := range rows {
-		row, _ := value.(map[string]any)
-		number, _ := row["observationId"].(json.Number)
-		id, err := number.Int64()
-		if err != nil || id <= previous || id > 1<<53-1 {
-			return nil, &callError{Code: codeInternal, Message: "Backfill returned an invalid or non-increasing observation ID; no checkpoint was advanced."}
-		}
-		previous = id
-		if i < a.limit() {
-			checkpoint = id
-		}
-	}
-	more := len(rows) > a.limit()
-	if more {
-		rows = rows[:a.limit()]
-	}
-	n := len(rows)
-	scope["nextAfterObservationId"] = checkpoint
-	scope["continuationAvailable"] = true
-	scope["additionalRowsExist"] = more
-	scope["mode"] = "observation_id_backfill"
-	scope["requestedLimit"] = a.limit()
-	scope["effectiveUpstreamLimit"] = a.limit() + 1
-	env := &envelope{
-		Data: rows, Scope: scope,
-		Page:    &pageInfo{Truncated: more, ReturnedCount: &n},
-		Summary: fmt.Sprintf("%d observation row(s), oldest ID first; packet hashes may repeat.", n),
-		Notes:   []string{"Resume with scope.nextAfterObservationId as afterObservationId and the original filters. additionalRowsExist indicates lookahead rows. IDs are not commit-ordered; concurrent writes or retention can cause missed rows. Deduplicate by observationId, not packetHash."},
-	}
-	if sh.userText {
-		env.Notes = append(env.Notes, untrustedNote)
-	}
-	return env, nil
+// backfillResult shares the settled-prefix checks with message replay.
+func backfillResult(raw json.RawMessage, a args, scope map[string]any, watermark int64) (*envelope, error) {
+	return replayResult(raw, a, scope, watermark, "afterObservationId", "observationId", "nextAfterObservationId", "observation")
 }
 
 func addSeriesCoverage(env *envelope) {

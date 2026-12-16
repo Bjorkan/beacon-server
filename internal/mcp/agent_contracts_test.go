@@ -52,6 +52,7 @@ func TestScopeBreakdownSortsBeforeLimit(t *testing.T) {
 
 func TestPacketBackfillAdvancesOnlyDeliveredObservationIDs(t *testing.T) {
 	f := newFakeReads()
+	f.watermarks["/packets/backfill"] = 15
 	f.routes["/packets/backfill"] = func(r *http.Request) (int, string) {
 		q := r.URL.Query()
 		if q.Get("limit") != "3" || q.Get("afterObservationId") != "10" {
@@ -185,7 +186,7 @@ func TestAreaLocalSortRefusesIncompleteCandidateSet(t *testing.T) {
 }
 
 func TestBackfillEmptyDoesNotInventCheckpoint(t *testing.T) {
-	env, err := backfillResult(json.RawMessage(`[]`), args{"afterObservationId": 0}, map[string]any{})
+	env, err := backfillResult(json.RawMessage(`[]`), args{"afterObservationId": 0}, map[string]any{}, 0)
 	if err != nil || env.Page == nil || env.Page.HasMore || env.Page.Truncated || env.Page.NextCursor != "" || env.Scope["continuationAvailable"] != true || env.Scope["additionalRowsExist"] != false || env.Scope["nextAfterObservationId"] != int64(0) {
 		t.Fatalf("empty backfill: %+v, %v", env, err)
 	}
@@ -387,7 +388,7 @@ func TestPacketBackfillRejectsInvalidObservationIDs(t *testing.T) {
 		`[{"observationId":11},{"observationId":11}]`,
 		`[{"observationId":9007199254740992}]`,
 	} {
-		if _, err := backfillResult([]byte(raw), args{"afterObservationId": 10, "limit": 1}, map[string]any{}); err == nil {
+		if _, err := backfillResult([]byte(raw), args{"afterObservationId": 10, "limit": 1}, map[string]any{}, 20); err == nil {
 			t.Errorf("accepted invalid backfill: %s", raw)
 		}
 	}

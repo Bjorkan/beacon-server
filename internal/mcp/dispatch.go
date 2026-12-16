@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 
+	"github.com/MeshCore-Beacon/beacon-server/internal/api"
 	"github.com/MeshCore-Beacon/beacon-server/internal/metrics"
 )
 
@@ -50,16 +51,33 @@ func errInvalid(format string, a ...any) *callError {
 // get runs one public REST read in-process and returns its JSON body. The path is relative to
 // /api/v1 and comes only from the catalog or a tool's own code, never from a caller.
 func (s *service) get(ctx context.Context, path string, query url.Values) (json.RawMessage, error) {
+	raw, _, err := s.getWithHeaders(ctx, path, query, false)
+	return raw, err
+}
+
+func (s *service) getReplay(ctx context.Context, path string, query url.Values) (json.RawMessage, int64, error) {
+	raw, headers, err := s.getWithHeaders(ctx, path, query, true)
+	if err != nil {
+		return nil, 0, err
+	}
+	watermark, err := strconv.ParseInt(headers.Get(api.ReplayWatermarkHeader), 10, 64)
+	if err != nil || watermark < 0 || watermark > 1<<53-1 {
+		return nil, 0, &callError{Code: codeInternal, Message: "Replay did not return a valid settled insertion watermark."}
+	}
+	return raw, watermark, nil
+}
+
+func (s *service) getWithHeaders(ctx context.Context, path string, query url.Values, safeReplay bool) (json.RawMessage, http.Header, error) {
 	b := budgetFrom(ctx)
 	if b == nil {
-		return nil, &callError{Code: codeInternal, Message: "The server could not run this request."}
+		return nil, nil, &callError{Code: codeInternal, Message: "The server could not run this request."}
 	}
 	if !b.spendRead() {
-		return nil, &callError{Code: codeExhausted, Message: "This request needed too many lookups. Ask for less in one call."}
+		return nil, nil, &callError{Code: codeExhausted, Message: "This request needed too many lookups. Ask for less in one call."}
 	}
 	// Every read is charged, not only the HTTP request: one request can carry several calls.
 	if wait, ok := s.rate.take(b.caller.client, s.rpmFor(b.caller), 1); !ok {
-		return nil, &callError{Code: codeExhausted, Message: "Request rate limit exceeded. Retry later.", RetryAfter: wait}
+		return nil, nil, &callError{Code: codeExhausted, Message: "Request rate limit exceeded. Retry later.", RetryAfter: wait}
 	}
 	target := "/api/v1" + path
 	if enc := query.Encode(); enc != "" {
@@ -69,9 +87,12 @@ func (s *service) get(ctx context.Context, path string, query url.Values) (json.
 	rctx := context.WithValue(ctx, chi.RouteCtxKey, chi.NewRouteContext())
 	req, err := http.NewRequestWithContext(rctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, errInvalid("The request could not be built from these arguments.")
+		return nil, nil, errInvalid("The request could not be built from these arguments.")
 	}
 	req.RemoteAddr = b.caller.addr
+	if safeReplay {
+		req.Header.Set("X-Beacon-Safe-Replay", "true")
+	}
 	// This in-process call is part of the same request; preserve validated
 	// W3C trace context without forwarding credentials or arbitrary baggage.
 	if trace := traceFrom(ctx); trace.parent != "" {
@@ -79,14 +100,14 @@ func (s *service) get(ctx context.Context, path string, query url.Values) (json.
 	}
 	rec := &boundedRecorder{header: http.Header{}, limit: readMaxBytes}
 	if !s.serveRead(rec, req) {
-		return nil, &callError{Code: codeInternal, Message: "The server could not answer this request."}
+		return nil, nil, &callError{Code: codeInternal, Message: "The server could not answer this request."}
 	}
 	metrics.MCPReads.WithLabelValues(strconv.Itoa(rec.statusOr200() / 100 * 100)).Inc()
 	raw, err := decodeRead(ctx, rec)
 	if err == nil {
 		reportReadProgress(ctx)
 	}
-	return raw, err
+	return raw, rec.header, err
 }
 
 // serveRead runs the handler and contains a panic. This call is outside the HTTP router's own

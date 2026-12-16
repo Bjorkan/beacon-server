@@ -59,11 +59,11 @@ func trafficTools() []*tool {
 					}
 					scope["effectiveQuery"] = q
 					scope["limit"] = a.limit()
-					raw, err := s.get(ctx, "/packets/backfill", q)
+					raw, watermark, err := s.getReplay(ctx, "/packets/backfill", q)
 					if err != nil {
 						return nil, err
 					}
-					return backfillResult(raw, a, scope)
+					return backfillResult(raw, a, scope, watermark)
 				}
 				if err := window(a, q, scope, 0, false); err != nil {
 					return nil, err
@@ -258,11 +258,11 @@ func trafficTools() []*tool {
 					}
 					q.Set("limit", strconv.Itoa(a.limit()+1))
 					scope["effectiveQuery"] = q
-					raw, err := s.get(ctx, "/messages/backfill", q)
+					raw, watermark, err := s.getReplay(ctx, "/messages/backfill", q)
 					if err != nil {
 						return nil, err
 					}
-					return messageBackfillResult(raw, a, scope)
+					return messageBackfillResult(raw, a, scope, watermark)
 				}
 				if err := window(a, q, scope, 0, false); err != nil {
 					return nil, err

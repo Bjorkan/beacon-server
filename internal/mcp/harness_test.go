@@ -11,24 +11,27 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/MeshCore-Beacon/beacon-server/internal/api"
 	"github.com/MeshCore-Beacon/beacon-server/internal/config"
 )
 
 // fakeReads stands in for the public read router: canned JSON by path, and a record of what was asked.
 type fakeReads struct {
-	mu       sync.Mutex
-	routes   map[string]func(r *http.Request) (int, string)
-	requests []*http.Request
+	mu         sync.Mutex
+	routes     map[string]func(r *http.Request) (int, string)
+	watermarks map[string]int64
+	requests   []*http.Request
 }
 
 func newFakeReads() *fakeReads {
-	return &fakeReads{routes: map[string]func(r *http.Request) (int, string){}}
+	return &fakeReads{routes: map[string]func(r *http.Request) (int, string){}, watermarks: map[string]int64{}}
 }
 
 func (f *fakeReads) json(path, body string) {
@@ -43,11 +46,23 @@ func (f *fakeReads) fail(path string, status int, body string) {
 	f.routes[path] = func(*http.Request) (int, string) { return status, body }
 }
 
+func (f *fakeReads) replay(path, body string, watermark int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.routes[path] = func(*http.Request) (int, string) { return http.StatusOK, body }
+	f.watermarks[path] = watermark
+}
+
 func (f *fakeReads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.requests = append(f.requests, r)
-	h := f.routes[strings.TrimPrefix(r.URL.Path, "/api/v1")]
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	h := f.routes[path]
+	watermark, hasWatermark := f.watermarks[path]
 	f.mu.Unlock()
+	if hasWatermark && r.Header.Get("X-Beacon-Safe-Replay") == "true" {
+		w.Header().Set(api.ReplayWatermarkHeader, strconv.FormatInt(watermark, 10))
+	}
 	if h == nil {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"error":{"code":"not_found","message":"not found"}}`))

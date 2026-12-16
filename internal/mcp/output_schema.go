@@ -41,7 +41,7 @@ func outputSchema(name string) map[string]any {
 		})
 	case "beacon_search_messages":
 		properties["scope"] = obj(map[string]any{
-			"nextAfterId":           integer("Last delivered message ID; not a commit-safe replay checkpoint"),
+			"nextAfterId":           integer("Resume ID within settled insertion prefix"),
 			"additionalRowsExist":   map[string]any{"type": "boolean"},
 			"continuationAvailable": map[string]any{"type": "boolean"},
 		})
@@ -52,7 +52,7 @@ func outputSchema(name string) map[string]any {
 		properties["scope"] = obj(map[string]any{
 			"continuationAvailable":  map[string]any{"type": "boolean"},
 			"additionalRowsExist":    map[string]any{"type": "boolean"},
-			"nextAfterObservationId": integer("Last delivered observation ID"),
+			"nextAfterObservationId": integer("Resume ID within settled insertion prefix"),
 		})
 		properties["data"] = list(map[string]any{
 			"packetHash":       str("Packet identity; may repeat across observation backfill rows"),
