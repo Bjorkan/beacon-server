@@ -35,7 +35,7 @@ func (s *service) validateAreaQuery(ctx context.Context, q url.Values) error {
 				return nil
 			}
 		}
-		return &callError{Code: codeNotFound, Message: "No region matches " + quote(region) + ". Use beacon_list_areas."}
+		return &callError{Code: codeNotFound, Reason: "UNKNOWN_AREA", Message: "No region matches " + quote(region) + ". Use beacon_list_areas."}
 	}
 	return nil
 }
@@ -62,12 +62,12 @@ func (s *service) validateAreaCodes(ctx context.Context, codes string, position 
 			}
 			found = true
 			if position && (row.Lat == nil || row.Lon == nil) {
-				return errInvalid("Area %q has no position on record.", code)
+				return &callError{Code: codeInvalidArgument, Reason: "AREA_POSITION_MISSING", Message: fmt.Sprintf("Area %q has no position on record.", code)}
 			}
 			break
 		}
 		if !found {
-			return &callError{Code: codeNotFound, Message: "No area matches " + quote(code) + ". Use beacon_list_areas."}
+			return &callError{Code: codeNotFound, Reason: "UNKNOWN_AREA", Message: "No area matches " + quote(code) + ". Use beacon_list_areas."}
 		}
 	}
 	return nil
