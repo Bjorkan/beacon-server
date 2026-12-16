@@ -287,6 +287,9 @@ func trafficTools() []*tool {
 				if from == "" && a.has("direction") {
 					return nil, errInvalid("direction needs from and to.")
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
 				if from != "" && dir != "out" {
 					scope["direction"] = dir
 					fromKey, toKey := "from", "to"
@@ -520,6 +523,10 @@ func trafficTools() []*tool {
 						}
 					}
 				}
+				if err := s.validateAreaCodes(ctx, iata, false); err != nil {
+					return nil, err
+				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/routes/"+iata+"/"+key+"/observations", q)
 				if err != nil {
 					return nil, err
