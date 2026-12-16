@@ -69,3 +69,31 @@ func TestChoiceReceiptPreservesEarlierSelections(t *testing.T) {
 		t.Fatal("expired receipt accepted")
 	}
 }
+
+func TestSharedChoiceSigningKeyAcrossInstances(t *testing.T) {
+	key := [32]byte{1, 2, 3}
+	a, err := newChoiceSigner(&key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := newChoiceSigner(&key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	token, err := a.seal("tool", "node", []byte("caller and filters"), []string{nodeA, nodeB}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target, err := b.open(token, "tool", []byte("caller and filters"), nodeA, now); err != nil || target != "node" {
+		t.Fatalf("shared receipt: %q, %v", target, err)
+	}
+	key[0]++
+	rotated, err := newChoiceSigner(&key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rotated.open(token, "tool", []byte("caller and filters"), nodeA, now); err == nil {
+		t.Fatal("rotated key accepted an old receipt")
+	}
+}

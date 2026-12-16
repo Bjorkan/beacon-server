@@ -19,7 +19,8 @@ const choiceTTL = 10 * time.Minute
 
 // choiceSigner authenticates stateless elicitation receipts. Receipts bind a
 // choice to the tool, original validated arguments and presented candidate IDs.
-// They do not grant any access to data and are invalidated on server restart.
+// They do not grant access to data. Without an explicit deployment key they
+// are invalidated on process restart; replicas may share an independent key.
 type choiceSigner struct {
 	key [32]byte
 }
@@ -33,8 +34,12 @@ type choiceReceipt struct {
 	Selections map[string]string `json:"selections,omitempty"`
 }
 
-func newChoiceSigner() (*choiceSigner, error) {
+func newChoiceSigner(shared ...*[32]byte) (*choiceSigner, error) {
 	s := &choiceSigner{}
+	if len(shared) > 0 && shared[0] != nil {
+		s.key = *shared[0]
+		return s, nil
+	}
 	_, err := rand.Read(s.key[:])
 	if err != nil {
 		return nil, err

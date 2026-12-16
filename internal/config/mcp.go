@@ -4,6 +4,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
@@ -31,6 +32,8 @@ type MCPConfig struct {
 	// Progress enables SSE tool responses and progress notifications for requesting clients.
 	// Off by default to preserve JSON-only client compatibility.
 	Progress bool `yaml:"progress"`
+	// Environment-only secret shared by replicas of the same deployment.
+	ChoiceSigningKey string `yaml:"-" json:"-"`
 }
 
 // MCPKeyConfig is one named caller in private mode.
@@ -69,6 +72,7 @@ type ResolvedMCP struct {
 	MaxConcurrentPerClient int
 	Subscriptions          bool
 	Progress               bool
+	ChoiceSigningKey       *[32]byte `json:"-"`
 	Traffic                bool
 	MaxStreams             int
 	MaxStreamsPerClient    int
@@ -98,6 +102,17 @@ func (m MCPConfig) Resolve() (ResolvedMCP, error) {
 		MaxStreamsPerClient:    m.Subscriptions.MaxStreamsPerClient,
 		MaxStreamDuration:      m.Subscriptions.MaxDuration.Duration,
 		Debounce:               m.Subscriptions.Debounce.Duration,
+	}
+	if m.ChoiceSigningKey != "" {
+		key, err := hex.DecodeString(m.ChoiceSigningKey)
+		if err != nil || len(key) != 32 {
+			return ResolvedMCP{}, fmt.Errorf("BEACON_MCP_CHOICE_SIGNING_KEY must be 64 hexadecimal characters (32 random bytes)")
+		}
+		r.ChoiceSigningKey = new([32]byte)
+		copy(r.ChoiceSigningKey[:], key)
+		if *r.ChoiceSigningKey == ([32]byte{}) {
+			return ResolvedMCP{}, fmt.Errorf("BEACON_MCP_CHOICE_SIGNING_KEY must not be all zeroes")
+		}
 	}
 	def := func(v *int, d int) {
 		if *v == 0 {

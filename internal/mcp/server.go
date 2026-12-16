@@ -67,7 +67,7 @@ func New(o Options) http.Handler {
 		return http.NotFoundHandler()
 	}
 	s.ops = ops
-	s.choices, err = newChoiceSigner()
+	s.choices, err = newChoiceSigner(o.Config.ChoiceSigningKey)
 	if err != nil {
 		// If secure receipt creation is unavailable, still return candidates.
 		slog.Warn("mcp: interactive choices disabled", "component", "mcp", "error", err)
