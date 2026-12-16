@@ -551,14 +551,16 @@ func allTools() []*tool {
 	var all []*tool
 	for _, group := range [][]*tool{networkTools(), entityTools(), trafficTools(), moreTools(), apiTools()} {
 		for _, t := range group {
+			// Add optional arguments once, without mutating a slice during iteration.
+			interactive := false
 			for _, a := range t.args {
 				switch a.name {
 				case "node", "observer", "nodeA", "nodeB", "observerA", "observerB":
-					t.args = append(t.args, arg{name: "onAmbiguous", kind: "string", enum: []string{"return_candidates", "ask_user"}, desc: "Default return_candidates. ask_user requests interactive elicitation if supported."})
+					interactive = true
 				}
-				if t.args[len(t.args)-1].name == "onAmbiguous" {
-					break
-				}
+			}
+			if interactive {
+				t.args = append(t.args, arg{name: "onAmbiguous", kind: "string", enum: []string{"return_candidates", "ask_user"}, desc: "Default return_candidates. ask_user requests interactive elicitation for a complete candidate set if supported."})
 			}
 			switch t.name {
 			case "beacon_search_nodes", "beacon_search_observers":
@@ -579,7 +581,7 @@ const choiceKey = "choice"
 // askWhich turns an ambiguous result into a question for the user, on clients that can show one.
 // The retry carries the answer; the server keeps no state in between.
 func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sdk.CallToolResult {
-	if env == nil || env.Status != "ambiguous" || env.choiceArg == "" || len(env.Candidates) < 2 {
+	if s.choices == nil || env == nil || env.Status != "ambiguous" || env.choiceArg == "" || len(env.Candidates) < 2 || (env.Page != nil && (env.Page.Truncated || env.Page.HasMore)) {
 		return nil
 	}
 	a, err := t.parse(req.Params.Arguments)
@@ -633,6 +635,9 @@ func (s *service) applyChoice(t *tool, req *sdk.CallToolRequest) (json.RawMessag
 	raw := req.Params.Arguments
 	if req.Params.RequestState == "" && len(req.Params.InputResponses) == 0 {
 		return raw, nil, false, nil
+	}
+	if s.choices == nil {
+		return nil, nil, true, errInvalid("Interactive choices are unavailable; repeat without onAmbiguous=ask_user.")
 	}
 	a, err := t.parse(raw)
 	if err != nil {
@@ -696,7 +701,7 @@ func projectRows(env *envelope, a args) error {
 				}
 				rows[i] = out
 			}
-			env.Notes = append(env.Notes, "Only requested and identity fields are shown. Omitted fields are not evidence of absence.")
+			env.Notes = append(env.Notes, "Only requested and identity fields that were present in the response are shown. Omitted fields are not evidence of absence.")
 		}
 	}
 	if summary, _ := a.boolean("summaryOnly"); summary {

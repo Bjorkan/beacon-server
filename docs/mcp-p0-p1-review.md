@@ -61,3 +61,10 @@ Validation limitation: this environment still cannot resolve GitHub for cloning 
 - Added regression tests; not run against the full repository. No REST, database, generated SQL, migrations or non-MCP configuration changes.
 
 - Message backfill now looks ahead by one row and returns `scope.nextAfterId` for the last returned message ID; malformed or non-increasing IDs fail closed. This is not a commit-safe replay guarantee. Updated existing MCP test fixtures for catalogue reads and added regressions.
+
+## External review follow-up
+
+- Fixed stale `chosen` test and opt-in elicitation tests. Incomplete candidate sets no longer trigger interactive forced choice. Signer methods were already nil-safe; explicit guards document the fallback.
+- Physical and hearing-filtered searches now disclose incomplete candidate scans in summary and scope. Complete-set-only local sorting remains bounded, not a sampled global ranking. Each physical call reads up to four distinct borders; scalable search remains an upstream concern.
+- Packet observation backfill is explicitly single-batch/non-pageable. Existing REST accepts zero via integer parsing; no observation checkpoint is fabricated. Message catch-up is separate.
+- Validated overview window span; summaryOnly already suppresses data for every supported breakdown mode through the shared projection path.

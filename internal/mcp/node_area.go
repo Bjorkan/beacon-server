@@ -37,7 +37,7 @@ func (s *service) selectedAreaCodes(ctx context.Context, q url.Values) ([]string
 			return nil, err
 		}
 		for _, row := range rows {
-			if row.Slug == region {
+			if strings.EqualFold(row.Slug, region) {
 				return row.IATAs, nil
 			}
 		}
@@ -47,8 +47,9 @@ func (s *service) selectedAreaCodes(ctx context.Context, q url.Values) ([]string
 }
 
 func (s *service) loadNodeBorders(ctx context.Context, codes []string) (*borders.Local, error) {
+	codes = canonicalAreaSet(codes)
 	if len(codes) == 0 || len(codes) > 4 {
-		return nil, errInvalid("located_in requires one to four IATA borders per call. Split larger regions into smaller searches.")
+		return nil, errInvalid("located_in requires one to four distinct IATA borders per call. Split larger regions into smaller searches.")
 	}
 	var polygons []orb.Polygon
 	seen := map[string]bool{}
@@ -139,6 +140,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 		scope["areaMatch"] = mode
 		scope["candidateRowsScanned"] = 0
 		scope["unknownPositionRows"] = 0
+		scope["candidateScanHasMore"] = false
 		return &envelope{Data: []any{}, Page: &pageInfo{ReturnedCount: &zero, TotalCount: &zero}, Scope: scope, Summary: "The selected region has no member areas; no physical matches."}, nil
 	}
 	if mode == "located_in" {
@@ -253,13 +255,18 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	page.ReturnedCount = &n
 	scope["candidateRowsScanned"] = len(rows)
 	scope["unknownPositionRows"] = unknown
+	scope["candidateScanHasMore"] = page.HasMore
+	if localSort {
+		scope["rankingScope"] = "complete_bounded_candidate_set"
+	}
 	final := shaped{}
 	data := final.walk("", kept, a.detailed())
 	env := &envelope{Data: data, Page: page, Scope: scope,
 		Summary: fmt.Sprintf("%d matching node(s) from %d candidate rows. Area match: %s.", n, len(rows), mode),
 		Notes: []string{untrustedNote, "Advertised positions are self-reported, not independently verified. Historical hearing is not physical placement."}}
 	if page.HasMore {
-		env.Notes = append(env.Notes, "More candidate pages exist; even an empty matching page is not the end of the search. Reuse all filters with page.nextCursor.")
+		env.Summary += " Candidate scan incomplete; continue with page.nextCursor even if no matches were returned."
+		env.Notes = append(env.Notes, "More candidate pages exist; this is not a complete area result. Reuse all filters with page.nextCursor.")
 	}
 	if unknown > 0 {
 		env.Notes = append(env.Notes, "Nodes with missing or invalid coordinates were excluded from physical matches, not classified as outside.")

@@ -28,8 +28,8 @@ func pinPayloadStart(q url.Values, overview map[string]any) error {
 	since, startOK := parse(overview["since"])
 	until, endOK := parse(overview["until"])
 	hour := int64(time.Hour / time.Millisecond)
-	if !startOK || !endOK || since >= until || since%hour != 0 || until%hour != 0 {
-		return &callError{Code: codeInternal, Message: "The overview did not supply valid UTC hour boundaries; the payload breakdown cannot be aligned."}
+	if !startOK || !endOK || since >= until || since%hour != 0 || until%hour != 0 || until-since != 24*hour {
+		return &callError{Code: codeInternal, Message: "The overview did not supply a valid 24-hour UTC window; the payload breakdown cannot be aligned."}
 	}
 	q.Set("since", strconv.FormatInt(since, 10))
 	return nil

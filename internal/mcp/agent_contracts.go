@@ -164,10 +164,13 @@ func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelop
 	n := len(rows)
 	scope["continuationAvailable"] = false
 	scope["additionalRowsExist"] = more
+	scope["mode"] = "single_batch_observation_backfill"
+	scope["requestedLimit"] = a.limit()
+	scope["effectiveUpstreamLimit"] = a.limit() + 1
 	env := &envelope{
 		Data: rows, Scope: scope,
 		Page:    &pageInfo{Truncated: more, ReturnedCount: &n},
-		Summary: fmt.Sprintf("%d observation row(s); the same packet hash can occur more than once.", n),
+		Summary: fmt.Sprintf("%d observation row(s) in one non-pageable batch; packet hashes may repeat.", n),
 		Notes:   []string{"The existing REST backfill response does not expose observation IDs. No next checkpoint can be inferred from packet hashes or timestamps. hasMore indicates a usable continuation; truncated and additionalRowsExist indicate omitted rows. Use an externally obtained observation ID for another backfill call."},
 	}
 	if sh.userText {

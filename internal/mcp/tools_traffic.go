@@ -23,13 +23,13 @@ func trafficTools() []*tool {
 	return []*tool{
 		{
 			name: "beacon_search_packets", title: "Search packets",
-			desc: "List recent packets, newest first, filtered by area, payload type, route type, scope, time or hash prefix. Normal search returns one row per packet. Backfill returns observation rows (a packet can appear more than once); the existing API does not expose observation IDs, so no next checkpoint is available. For one packet's full detail use beacon_get_packet.",
+			desc: "List recent packets, newest first, filtered by area, payload type, route type, scope, time or hash prefix. Normal search returns one row per packet. Observation backfill is a single non-pageable batch of at most 50 observation rows (a packet can appear more than once). The existing API does not expose observation IDs, so MCP cannot continue it. For one packet's full detail use beacon_get_packet.",
 			args: with(areaArgs,
 				arg{name: "payloadType", kind: "string", enum: payloadTypes, desc: "Payload type: advert, grp_txt (channel message), grp_data, txt_msg (direct message), request, response, anon_req (anonymous request), ack, path, trace, multipart, control, raw_custom."},
 				arg{name: "routeType", kind: "string", enum: []string{"transport_flood", "flood", "direct", "transport_direct"}, desc: "Route type."},
 				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				arg{name: "hashPrefix", kind: "string", desc: "Start of a packet hash, 4-16 hex characters."},
-				arg{name: "afterObservationId", kind: "integer", min: 0, max: 1<<53-1, desc: "Supply an observation ID obtained externally; 0 starts from oldest retained matching observations. This response does not supply a next observation ID. Not with since, until, hashPrefix or cursor."},
+				arg{name: "afterObservationId", kind: "integer", min: 0, max: 1<<53-1, desc: "Single-batch diagnostic read using an externally obtained observation ID; 0 starts from oldest retained matching observations. No next observation ID or cursor is available. Not with since, until, hashPrefix or cursor."},
 				argSince, argUntil, argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}

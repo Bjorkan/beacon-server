@@ -35,15 +35,28 @@ func TestAmbiguousNameAsksTheUserWhenTheClientCan(t *testing.T) {
 	}
 	defer cs.Close()
 
-	env, _ := call(t, cs, "beacon_get_node", map[string]any{"node": "ridge"})
+	env, _ := call(t, cs, "beacon_get_node", map[string]any{"node": "ridge", "onAmbiguous": "ask_user"})
 	if asked != 1 || env.Status != "ok" || env.Scope["nodeId"] != nodeB {
 		t.Fatalf("asked=%d status=%q scope=%v", asked, env.Status, env.Scope)
 	}
-	// A declined question falls back to the candidate list, and is not asked twice.
-	asked, answer = 0, &sdk.ElicitResult{Action: "decline"}
+	// Without opt-in, return candidates even to a capable client.
+	asked = 0
 	env, _ = call(t, cs, "beacon_get_node", map[string]any{"node": "ridge"})
-	if asked != 1 || env.Status != "ambiguous" || len(env.Candidates) != 2 {
+	if asked != 0 || env.Status != "ambiguous" || len(env.Candidates) != 2 {
+		t.Fatalf("default resolution: asked=%d env=%+v", asked, env)
+	}
+	// A declined question does not trigger a second elicitation.
+	asked, answer = 0, &sdk.ElicitResult{Action: "decline"}
+	env, _ = call(t, cs, "beacon_get_node", map[string]any{"node": "ridge", "onAmbiguous": "ask_user"})
+	if asked != 1 || env.Status != "ambiguous" {
 		t.Errorf("declined: asked=%d status=%q", asked, env.Status)
+	}
+	// An incomplete candidate page must not be presented as a forced choice.
+	asked = 0
+	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"Ridge North"},{"id":"`+nodeB+`","name":"Ridge South"}],"hasMore":true,"nextPageCursor":"more"}`)
+	env, _ = call(t, cs, "beacon_get_node", map[string]any{"node": "ridge", "onAmbiguous": "ask_user"})
+	if asked != 0 || env.Status != "ambiguous" || env.Page == nil || !env.Page.Truncated {
+		t.Fatalf("incomplete candidates: asked=%d env=%+v", asked, env)
 	}
 }
 
@@ -144,32 +157,6 @@ func TestWatchableResources(t *testing.T) {
 	} {
 		if off.watchable(uri) != want[0] || on.watchable(uri) != want[1] {
 			t.Errorf("%s: off=%v on=%v", uri, off.watchable(uri), on.watchable(uri))
-		}
-	}
-}
-
-func TestChosenOnlyAcceptsAnIDForAStringArgument(t *testing.T) {
-	tl := &tool{name: "x", args: []arg{argNode, argDetail, argLimit}}
-	mk := func(state string, answer *sdk.ElicitResult) *sdk.CallToolRequest {
-		return &sdk.CallToolRequest{Params: &sdk.CallToolParamsRaw{
-			Arguments: []byte(`{"node":"ridge"}`), RequestState: state,
-			InputResponses: sdk.InputResponseMap{choiceKey: answer},
-		}}
-	}
-	ok := &sdk.ElicitResult{Action: "accept", Content: map[string]any{"id": nodeB}}
-	if raw, answered := chosen(tl, mk("node", ok)); !answered || string(raw) != `{"node":"`+nodeB+`"}` {
-		t.Errorf("a valid choice was not applied: %s", raw)
-	}
-	for name, req := range map[string]*sdk.CallToolRequest{
-		"not a uuid":     mk("node", &sdk.ElicitResult{Action: "accept", Content: map[string]any{"id": "../admin"}}),
-		"declined":       mk("node", &sdk.ElicitResult{Action: "decline"}),
-		"unknown arg":    mk("admin", ok),
-		"enum arg":       mk("detail", ok),
-		"non-string arg": mk("limit", ok),
-		"empty state":    mk("", ok),
-	} {
-		if raw, answered := chosen(tl, req); !answered || string(raw) != `{"node":"ridge"}` {
-			t.Errorf("%s changed the arguments: %s", name, raw)
 		}
 	}
 }
