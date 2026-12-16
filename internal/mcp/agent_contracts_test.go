@@ -147,3 +147,79 @@ func TestCompareSameCanonicalNode(t *testing.T) {
 		t.Fatalf("self comparison: %+v",env)
 	}
 }
+
+
+func TestNodeAreaSearchSeparatesHearingAndLocation(t *testing.T) {
+	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW","lat":45.3,"lon":-75.6}]`)
+	f.json("/iatas/YOW/border", `{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[-76,45],[-75,45],[-75,46],[-76,46],[-76,45]]]}}`)
+	f.routes["/nodes"] = func(r *http.Request) (int,string) {
+		outside := `{"id":"`+nodeA+`","name":"heard outside","lat":44,"lng":-75.5,"iatas":[{"iata":"YOW","lastHeard":1767225600000}]}`
+		inside := `{"id":"`+nodeB+`","name":"inside","lat":45.5,"lng":-75.5,"iatas":[{"iata":"YUL","lastHeard":1767225600000}]}`
+		if r.URL.Query().Get("iatas") == "YOW" {
+			return 200, `{"items":[`+outside+`],"hasMore":false}`
+		}
+		if r.URL.Query().Has("iatas") {
+			t.Errorf("physical search must not apply historical hearing prefilter: %v",r.URL.Query())
+		}
+		return 200, `{"items":[`+outside+`,`+inside+`,{"id":"unknown"}],"hasMore":false}`
+	}
+	cs := connect(t,newTestServer(t,testConfig(t,nil),f).URL,"")
+	env,_ := call(t,cs,"beacon_search_nodes",map[string]any{"iata":"YOW"})
+	if env.Status != "ok" || count(env.Data) != 1 || env.Data.([]any)[0].(map[string]any)["id"] != nodeA {
+		t.Fatalf("heard result: %+v",env)
+	}
+	env,_ = call(t,cs,"beacon_search_nodes",map[string]any{"iata":"YOW","areaMatch":"located_in"})
+	if env.Status != "ok" || count(env.Data) != 1 || env.Data.([]any)[0].(map[string]any)["id"] != nodeB || env.Scope["unknownPositionRows"] != float64(1) {
+		t.Fatalf("physical result: %+v",env)
+	}
+	env,_ = call(t,cs,"beacon_search_nodes",map[string]any{"iata":"YOW","heardSince":"2026-01-02"})
+	if env.Status != "ok" || count(env.Data) != 0 {
+		t.Fatalf("hearing cutoff result: %+v",env)
+	}
+}
+
+func TestAreaLocalSortRefusesIncompleteCandidateSet(t *testing.T) {
+	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"}]`)
+	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","iatas":[{"iata":"YOW","lastHeard":1767225600000}]}],"hasMore":true,"nextPageCursor":"more"}`)
+	cs := connect(t,newTestServer(t,testConfig(t,nil),f).URL,"")
+	env,res := call(t,cs,"beacon_search_nodes",map[string]any{"iata":"YOW","sort":"lastHeardInArea","limit":1})
+	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument {
+		t.Fatalf("must not claim global area-local rank from one page: %+v",env)
+	}
+}
+
+func TestBackfillEmptyInitialCheckpointIsZero(t *testing.T) {
+	env, err := backfillResult(json.RawMessage(`[]`),args{"afterObservationId":0},map[string]any{})
+	if err != nil || env.Page == nil || env.Page.NextAfterObservationID == nil || *env.Page.NextAfterObservationID != 0 || env.Page.HasMore {
+		t.Fatalf("initial checkpoint: %+v, %v",env,err)
+	}
+}
+
+func TestAreaComparisonRejectsEquivalentMembership(t *testing.T) {
+	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"}]`)
+	f.json("/regions", `[{"id":1,"slug":"east","iatas":["YOW"]}]`)
+	f.json("/stats/overview", `{"windowHours":24}`)
+	f.json("/stats/node-types", `[]`)
+	cs := connect(t,newTestServer(t,testConfig(t,nil),f).URL,"")
+	env,res := call(t,cs,"beacon_compare_areas",map[string]any{"areaA":"YOW","areaB":"EAST"})
+	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument {
+		t.Fatalf("equivalent area comparison: %+v",env)
+	}
+}
+
+func TestRawUnknownAreaAndMissingPosition(t *testing.T) {
+	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW","lat":45.3,"lon":-75.6},{"iata":"YUL"}]`)
+	cs := connect(t,newTestServer(t,testConfig(t,nil),f).URL,"")
+	env,_ := call(t,cs,"beacon_call_operation",map[string]any{"operation":"stats.overview","parameters":map[string]any{"iatas":"YOW,XXX"}})
+	if env.Status != "not_found" || env.Reason != "UNKNOWN_AREA" {
+		t.Fatalf("raw unknown area: %+v",env)
+	}
+	env,res := call(t,cs,"beacon_list_area_carriers",map[string]any{"from":"YOW","to":"YUL"})
+	if !res.IsError || env.Error == nil || env.Error.Reason != "AREA_POSITION_MISSING" {
+		t.Fatalf("missing position: %+v",env)
+	}
+}
