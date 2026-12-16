@@ -109,6 +109,13 @@ func decodeRead(ctx context.Context, rec *boundedRecorder) (json.RawMessage, err
 	_ = json.Unmarshal(rec.body.Bytes(), &upstream)
 	retry, _ := strconv.Atoi(rec.header.Get("Retry-After"))
 	msg := strings.TrimSpace(upstream.Error.Message)
+	// Never pass driver errors through the public tool boundary.
+	if strings.Contains(strings.ToLower(msg), "no rows in result set") {
+		if strings.Contains(strings.ToLower(msg), "region") {
+			return nil, &callError{Code: codeNotFound, Message: "No region matches. Use beacon_list_areas to see valid region slugs."}
+		}
+		msg = "Nothing matches that identifier."
+	}
 	switch {
 	case status == http.StatusNotFound:
 		return nil, &callError{Code: codeNotFound, Message: orDefault(msg, "Nothing matches that identifier.")}
