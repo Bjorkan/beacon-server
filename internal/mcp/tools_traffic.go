@@ -54,7 +54,8 @@ func trafficTools() []*tool {
 					if err := s.validateAreaQuery(ctx, q); err != nil {
 						return nil, err
 					}
-					raw, err := s.get(ctx, "/packets/backfill", q)
+					scope["effectiveQuery"] = q
+				raw, err := s.get(ctx, "/packets/backfill", q)
 					if err != nil {
 						return nil, err
 					}
@@ -75,6 +76,7 @@ func trafficTools() []*tool {
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/packets", q)
 				if err != nil {
 					return nil, err
@@ -173,6 +175,7 @@ func trafficTools() []*tool {
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/channels", q)
 				if err != nil {
 					return nil, err
@@ -206,6 +209,7 @@ func trafficTools() []*tool {
 					if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/messages/backfill", q)
 					if err != nil {
 						return nil, err
@@ -227,6 +231,7 @@ func trafficTools() []*tool {
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/messages", q)
 				if err != nil {
 					return nil, err
@@ -555,6 +560,7 @@ func trafficTools() []*tool {
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/traces", q)
 				if err != nil {
 					return nil, err
