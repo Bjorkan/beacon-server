@@ -36,6 +36,7 @@ const (
 // callError is a failure the model should see and can act on.
 type callError struct {
 	Code       string `json:"code"`
+	Reason     string `json:"reason,omitempty"`
 	Message    string `json:"message"`
 	RetryAfter int    `json:"retryAfterSeconds,omitempty"`
 }
