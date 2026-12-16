@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -293,6 +294,10 @@ type Reader interface {
 	// node is unknown, ErrNodeWithoutPosition when it cannot be placed.
 	GetNodeReach(ctx context.Context, q NodeReachQuery) (*NodeReach, error)
 }
+
+// ErrPayloadBreakdownWindowUnsupported means a reader cannot execute a bounded
+// payload breakdown. Wrappers must propagate it instead of broadening the read.
+var ErrPayloadBreakdownWindowUnsupported = errors.New("bounded payload breakdown is not supported by this reader")
 
 // PayloadBreakdownWindowReader is the optional bounded payload rollup capability.
 // Existing Reader implementations keep their unbounded method; bounded callers
