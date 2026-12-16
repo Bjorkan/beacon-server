@@ -368,7 +368,8 @@ func entityTools() []*tool {
 			args: with(areaArgs,
 				arg{name: "name", kind: "string", desc: "Partial, case-insensitive display name."},
 				arg{name: "status", kind: "string", enum: []string{"online", "offline"}, desc: "Reported status."},
-				arg{name: "type", kind: "string", desc: "Observer software type, e.g. meshcoretomqtt."},
+				arg{name: "type", kind: "string", desc: "Exact observer software type, e.g. meshcoretomqtt. Types are open-ended."},
+				arg{name: "includeTypeFacets", kind: "boolean", desc: "Sample observer software types within the other filters (up to 50 rows, without type or cursor). Not a global count."},
 				arg{name: "broker", kind: "string", desc: "MQTT broker name."},
 				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				argLimit, argCursor, argDetail),
@@ -391,7 +392,14 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return respondList(raw, a, scope, "observer(s)")
+				env, err := respondList(raw, a, scope, "observer(s)")
+				if err != nil {
+					return nil, err
+				}
+				if want, _ := a.boolean("includeTypeFacets"); want {
+					s.addObserverTypeFacets(ctx, env, q)
+				}
+				return env, nil
 			},
 		},
 		{
