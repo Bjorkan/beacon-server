@@ -1,0 +1,100 @@
+// Copyright 2026 Beacon Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package mcp
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// continuation binds the existing endpoint cursor to the tool and original
+// validated filters. It is not an authorization token or a database snapshot.
+// The anchor makes explicit relative time filters stable across pages.
+type continuation struct {
+	enabled bool
+	anchor  int64
+	filters []byte
+}
+
+func prepareContinuation(t *tool, a args, now time.Time) (continuation, error) {
+	var c continuation
+	for _, spec := range t.args {
+		if spec.name == "cursor" {
+			c.enabled = true
+			break
+		}
+	}
+	if !c.enabled {
+		return c, nil
+	}
+	filters := make(args, len(a))
+	for k, v := range a {
+		switch k {
+		case "cursor", "limit", "detail", "fields", "summaryOnly", "includeTypeFacets", "onAmbiguous":
+			// Presentation and page size do not determine the candidate set.
+		default:
+			filters[k] = v
+		}
+	}
+	body, err := json.Marshal(struct {
+		Tool string `json:"tool"`
+		Args args   `json:"args"`
+	}{t.name, filters})
+	if err != nil {
+		return c, err
+	}
+	c.filters = body
+	c.anchor = now.UnixMilli()
+	if token := a.str("cursor"); token != "" {
+		parts := strings.SplitN(token, ".", 4)
+		bad := errInvalid("Invalid cursor or changed filters. Restart without cursor, then repeat the original filters and use page.nextCursor unchanged.")
+		if len(parts) != 4 || parts[0] != "v1" || len(parts[3]) == 0 || len(parts[3]) > 1024 {
+			return c, bad
+		}
+		anchor, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil || anchor <= 0 || anchor > now.Add(time.Minute).UnixMilli() {
+			return c, bad
+		}
+		c.anchor = anchor
+		if parts[2] != c.digest(parts[3]) {
+			return c, bad
+		}
+		a["cursor"] = parts[3]
+	}
+	for _, key := range []string{"since", "until", "heardSince"} {
+		if value := a.str(key); ageSpec.MatchString(strings.ToLower(value)) {
+			ms, err := parseWhen(key, value, time.UnixMilli(c.anchor))
+			if err != nil {
+				return c, err
+			}
+			a[key] = time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
+		}
+	}
+	return c, nil
+}
+
+func (c continuation) digest(inner string) string {
+	// This detects accidental filter changes and corrupt cursors. The
+	// backend still validates the inner cursor and enforces all read limits.
+	h := sha256.New()
+	h.Write(c.filters)
+	h.Write([]byte("." + strconv.FormatInt(c.anchor, 10) + "." + inner))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (c continuation) finish(env *envelope) error {
+	if !c.enabled || env.Page == nil || !env.Page.HasMore {
+		return nil
+	}
+	inner := env.Page.NextCursor
+	if inner == "" || len(inner) > 1024 {
+		return &callError{Code: codeInternal, Message: "The upstream reported more results but did not return a usable continuation. Narrow the filters or retry."}
+	}
+	env.Page.NextCursor = "v1." + strconv.FormatInt(c.anchor, 10) + "." + c.digest(inner) + "." + inner
+	return nil
+}

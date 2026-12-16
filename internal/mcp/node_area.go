@@ -62,7 +62,7 @@ func (s *service) loadNodeBorders(ctx context.Context, codes []string) (*borders
 			return nil, err
 		}
 		if len(raw) == 0 || string(raw) == "null" {
-			return nil, errInvalid("Area %q has no configured border; physical placement is unknown.", code)
+			return nil, &callError{Code: codeInvalidArgument, Reason: "AREA_BORDER_MISSING", Message: fmt.Sprintf("Area %q has no configured border; physical placement is unknown.", code)}
 		}
 		feature, err := geojson.UnmarshalFeature(raw)
 		if err != nil || feature == nil {
@@ -134,6 +134,13 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 		return nil, err
 	}
 	var local *borders.Local
+	if mode == "located_in" && len(codes) == 0 {
+		zero := 0
+		scope["areaMatch"] = mode
+		scope["candidateRowsScanned"] = 0
+		scope["unknownPositionRows"] = 0
+		return &envelope{Data: []any{}, Page: &pageInfo{ReturnedCount: &zero, TotalCount: &zero}, Scope: scope, Summary: "The selected region has no member areas; no physical matches."}, nil
+	}
 	if mode == "located_in" {
 		local, err = s.loadNodeBorders(ctx, codes)
 		if err != nil {
@@ -190,7 +197,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	for _, v := range rows {
 		row, ok := v.(map[string]any)
 		if !ok {
-			continue
+			return nil, &callError{Code: codeInternal, Message: "Node search returned a malformed row."}
 		}
 		latest := lastHeardInArea(row, selected)
 		if latest > 0 {

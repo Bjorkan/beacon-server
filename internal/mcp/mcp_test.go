@@ -294,7 +294,7 @@ func TestSearchBuildsTheQueryAndPages(t *testing.T) {
 	if env.Page == nil || !env.Page.HasMore || env.Page.NextCursor == "" || env.Page.Truncated {
 		t.Fatalf("page: %+v", env.Page)
 	}
-	call(t, cs, "beacon_search_nodes", map[string]any{"cursor": env.Page.NextCursor})
+	call(t, cs, "beacon_search_nodes", map[string]any{"iata": "yow, yul", "type": "repeater", "poller": true, "limit": 5, "cursor": env.Page.NextCursor})
 	if got := f.last(t).URL.Query().Get("pageCursor"); got != "abc" {
 		t.Errorf("cursor was not passed back: %q", got)
 	}

@@ -105,6 +105,9 @@ func pick(kind, ref string, found []map[string]any, nameKey string, brief func(m
 }
 
 func pickPage(kind, ref string, found []map[string]any, hasMore bool, nameKey string, brief func(map[string]any) map[string]any) (*entity, *envelope, error) {
+	if hasMore && len(found) == 0 {
+		return nil, nil, &callError{Code: codeInternal, Message: "Entity search reported more matches but returned no candidates; narrow the query or retry."}
+	}
 	chosen := -1
 	if hasMore {
 		// An unseen page may contain another exact match. Do not silently
@@ -125,8 +128,8 @@ func pickPage(kind, ref string, found []map[string]any, hasMore bool, nameKey st
 	if chosen >= 0 {
 		id, _ := found[chosen]["id"].(string)
 		name, _ := found[chosen][nameKey].(string)
-		if id != "" {
-			return &entity{ID: id, Name: cleanString(name, 80)}, nil, nil
+		if uuidSpec.MatchString(id) {
+			return &entity{ID: strings.ToLower(id), Name: cleanString(name, 80)}, nil, nil
 		}
 	}
 	candidates := []map[string]any{}
@@ -135,6 +138,10 @@ func pickPage(kind, ref string, found []map[string]any, hasMore bool, nameKey st
 			break
 		}
 		c := brief(m)
+		id, _ := c["id"].(string)
+		if !uuidSpec.MatchString(id) {
+			return nil, nil, &callError{Code: codeInternal, Message: "Entity search returned an invalid entity ID."}
+		}
 		for k, v := range c {
 			if str, ok := v.(string); ok {
 				c[k] = cleanString(str, 80)
@@ -144,6 +151,7 @@ func pickPage(kind, ref string, found []map[string]any, hasMore bool, nameKey st
 	}
 	env := ambiguous(kind, ref, candidates)
 	if hasMore || len(found) > maxCandidates {
+		env.Summary = "The search for " + quote(ref) + " is incomplete. Narrow the query or choose a known ID."
 		n := len(candidates)
 		env.Page = &pageInfo{Truncated: true, ReturnedCount: &n}
 		env.Notes = append(env.Notes, "Candidate list is incomplete. Narrow the name/key or choose a known ID; do not assume there are only these matches.")

@@ -42,14 +42,17 @@ func (s *service) areaCatalogue(ctx context.Context, path string) (json.RawMessa
 // validateAreaQuery uses the deployment's own catalogue, not a global airport
 // register. A configured area can legitimately have no observations.
 func (s *service) validateAreaQuery(ctx context.Context, q url.Values) error {
-	codes := q.Get("iatas")
-	if codes == "" {
-		codes = q.Get("iata")
+	key := "iatas"
+	if q.Get(key) == "" {
+		key = "iata"
 	}
-	if codes != "" {
+	if codes := q.Get(key); codes != "" {
 		if err := s.validateAreaCodes(ctx, codes, false); err != nil {
 			return err
 		}
+		// Some REST endpoints match the legacy singular IATA exactly. Forward
+		// the same spelling that was validated instead of a misleading empty result.
+		q.Set(key, strings.Join(canonicalAreaSet(strings.Split(codes, ",")), ","))
 	}
 	if regionID := q.Get("regionId"); regionID != "" {
 		// Match REST precedence: regionId wins over slug.

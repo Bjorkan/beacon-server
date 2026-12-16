@@ -189,7 +189,8 @@ func moreTools() []*tool {
 				items, page, _ := splitPage(sh.value)
 				if page != nil && page.HasMore {
 					page.NextCursor = directoryCursor(raw)
-					page.HasMore = page.NextCursor != ""
+					// Keep the upstream claim; the shared continuation guard will fail
+					// explicitly if an advertised page has no usable cursor.
 				}
 				if m, ok := sh.value.(map[string]any); ok {
 					for _, k := range []string{"windowStart", "windowEnd", "coverage"} {

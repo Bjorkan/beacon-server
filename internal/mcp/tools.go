@@ -45,7 +45,7 @@ func (a arg) maxLen() int {
 	return 256
 }
 
-const maxCursorLen = 1024
+const maxCursorLen = 1152 // includes the MCP filter-binding prefix
 
 // tool is one MCP tool: its arguments and the function that answers it.
 type tool struct {
@@ -87,7 +87,7 @@ var (
 	argDetail = arg{name: "detail", kind: "string", enum: []string{"concise", "detailed"},
 		desc: "concise (default), or detailed for additional fields. Tool timestamps use ISO 8601 UTC; raw operations preserve epoch-ms."}
 	argLimit    = arg{name: "limit", kind: "integer", min: 1, max: maxLimit, desc: "Rows, 1-50. Default 20."}
-	argCursor   = arg{name: "cursor", kind: "string", desc: "page.nextCursor from the previous call, for the next page."}
+	argCursor   = arg{name: "cursor", kind: "string", desc: "Opaque page.nextCursor from the previous call. Repeat all original filters and time arguments; limit and output detail may change."}
 	argIATA     = arg{name: "iata", kind: "string", desc: "Area: IATA code(s), comma-separated, e.g. YOW. Node membership means historical hearing, not physical placement. Give iata or region, not both."}
 	argRegion   = arg{name: "region", kind: "string", desc: "Area: region slug from beacon_list_areas."}
 	argSince    = arg{name: "since", kind: "string", desc: "Window start: an age (24h, 7d), a date or an ISO 8601 time."}
@@ -318,6 +318,10 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 	if err != nil {
 		return nil, err
 	}
+	continuation, err := prepareContinuation(t, a, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	leave, ok := s.gate.enter(c.client)
 	if !ok {
 		return nil, &callError{Code: codeExhausted, Message: "Too many requests are running. Retry in a moment.", RetryAfter: 2}
@@ -341,6 +345,7 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 	if t.name != "beacon_call_operation" {
 		env.Data = normalizeToolTimes("", env.Data)
 		normalizeToolTimes("", env.Candidates)
+		normalizeToolTimes("", env.Scope)
 	}
 	if env.Status == "ok" {
 		if a.str("scope") != "" && a.str("cursor") == "" && !a.has("afterObservationId") && !a.has("afterId") {
@@ -349,6 +354,9 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 		if err := projectRows(env, a); err != nil {
 			return nil, err
 		}
+	}
+	if err := continuation.finish(env); err != nil {
+		return nil, err
 	}
 	return env, nil
 }
