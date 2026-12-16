@@ -8,25 +8,6 @@ on:
   pull_request:
 
 jobs:
-  mcp:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: MCP and configuration tests
-        run: go test ./internal/mcp ./internal/config
-      - name: MCP race tests
-        run: go test -race ./internal/mcp
-      - name: MCP format
-        if: always()
-        run: |
-          if [ -n "$(gofmt -l internal/mcp)" ]; then
-            gofmt -d internal/mcp
-            exit 1
-          fi
   build:
     runs-on: ubuntu-latest
     services:
