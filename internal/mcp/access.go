@@ -6,6 +6,7 @@ package mcp
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -138,7 +139,11 @@ func (s *service) originAllowed(r *http.Request) bool {
 func httpError(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(`{"error":{"code":"` + code + `","message":"` + message + `"}}`))
+	body := map[string]any{"code": code, "message": message}
+	if retry, err := strconv.Atoi(w.Header().Get("Retry-After")); err == nil && retry > 0 {
+		body["retryAfterSeconds"] = retry
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": body})
 }
 
 // writeStall is how long one write to a client may block. The HTTP server has no write timeout, so
