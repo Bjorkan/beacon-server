@@ -230,3 +230,27 @@ func TestDisabledSubscriptionsWithHub(t *testing.T) {
 		t.Fatalf("disabled subscription capability: %s (%v)", body, err)
 	}
 }
+
+func TestLegacySubscriptionsAreNotAdvertisedOrAcceptedWithHub(t *testing.T) {
+	srv, _ := liveServer(t, nil)
+	_, body := post(t, srv.URL, nil, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"legacy","version":"1"}}}`)
+	var result struct {
+		Result struct {
+			Capabilities struct {
+				Resources *struct {
+					Subscribe bool `json:"subscribe"`
+				} `json:"resources"`
+			} `json:"capabilities"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &result); err != nil || result.Result.Capabilities.Resources == nil || result.Result.Capabilities.Resources.Subscribe {
+		t.Fatalf("legacy initialize advertises subscription support: %s (%v)", body, err)
+	}
+	_, body = post(t, srv.URL, map[string]string{"MCP-Protocol-Version": "2025-03-26"}, `{"jsonrpc":"2.0","id":2,"method":"resources/subscribe","params":{"uri":"beacon://nodes/`+nodeA+`"}}`)
+	var refused struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &refused); err != nil || len(refused.Error) == 0 || string(refused.Error) == "null" {
+		t.Fatalf("legacy subscribe was not refused: %s (%v)", body, err)
+	}
+}
