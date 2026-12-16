@@ -1126,8 +1126,7 @@ SELECT
   po.path_bytes AS latest_observer_path_bytes,
   p.raw_payload,
   p.origin_pubkey,
-  ts.name AS scope_name,
-  po.id AS observation_id
+  ts.name AS scope_name
 FROM packets p
 JOIN packet_observations po ON po.packet_hash = p.packet_hash
 LEFT JOIN observers o ON o.id = po.observer_id
@@ -2016,18 +2015,13 @@ LEFT JOIN nodes n ON n.public_key = r.origin_pubkey
 ORDER BY r.observation_count DESC, r.origin_pubkey;
 
 -- name: GetStatsPayloadBreakdown :many
--- Payload-type observation counts from the hourly rollup. A bounded window includes complete hours only.
+-- Payload-type observation counts since the given hour, from the hourly rollup.
 SELECT
   payload_type,
   SUM(count)::bigint AS count
 FROM analytics_hourly_payload_breakdown
 WHERE (COALESCE(cardinality(@iatas::bpchar[]), 0) = 0 OR iata = ANY(@iatas::bpchar[]))
   AND hour >= @since::timestamptz
-  AND hour < COALESCE(sqlc.narg('until')::timestamptz, 'infinity'::timestamptz)
-  AND (sqlc.narg('until')::timestamptz IS NULL OR EXISTS (
-    SELECT 1 FROM analytics_rollup_hours r
-    WHERE r.hour = analytics_hourly_payload_breakdown.hour AND r.status = 'complete'
-  ))
 GROUP BY payload_type
 ORDER BY count DESC;
 
