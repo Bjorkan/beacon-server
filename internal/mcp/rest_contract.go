@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -322,7 +323,9 @@ func checkRESTDetail(id, path string, m map[string]any, changed *bool) bool {
 	case "traces.get":
 		return strings.EqualFold(m["traceTag"].(string), part)
 	case "channels.get", "regions.get":
-		return m["id"].(json.Number).String() == part
+		requested, err := strconv.ParseInt(part, 10, 64)
+		actual, _ := m["id"].(json.Number).Int64()
+		return err == nil && actual == requested
 	case "stats.series":
 		summary := m["summary"].(map[string]any)
 		if !checkRESTFields(summary, fields{"observations": countField, "uniquePackets": countField}, changed) {

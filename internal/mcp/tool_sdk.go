@@ -118,7 +118,16 @@ func newTool[In normalizedInput](name, title, description string, run func(conte
 	t.register = func(s *service, definition *sdk.Tool) {
 		sdk.AddTool(s.server, definition, func(ctx context.Context, req *sdk.CallToolRequest, input In) (*sdk.CallToolResult, any, error) {
 			res := callTypedTool(ctx, s, t, req, input, run)
-			if res.IsError || len(res.InputRequests) != 0 {
+			if len(res.InputRequests) != 0 {
+				return res, nil, nil
+			}
+			if res.IsError {
+				body, ok := res.StructuredContent.(json.RawMessage)
+				var result envelope
+				if !ok || json.Unmarshal(body, &result) != nil || result.Status != "error" || result.Error == nil ||
+					result.Error.Code == "" || result.Error.Message == "" || result.Data != nil || result.DataOmitted || len(result.Candidates) != 0 {
+					res = toResult(&envelope{Status: "error", Error: &callError{Code: codeInternal, Message: "The server returned an invalid error result."}})
+				}
 				return res, nil, nil
 			}
 			// Retain the bounded JSON and any resource link. The SDK validates

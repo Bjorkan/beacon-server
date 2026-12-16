@@ -33,12 +33,12 @@ func apiTools() []*tool {
 				return &envelope{Data: copyOp, Summary: op.ID + ": " + op.Summary}, nil
 			}
 			group := strings.ToLower(a.Group)
-			rows := []map[string]any{}
+			rows := []operationListEntry{}
 			for _, id := range sortedOperationIDs(s.ops) {
 				if group != "" && !strings.HasPrefix(id, group+".") {
 					continue
 				}
-				rows = append(rows, map[string]any{"id": id, "summary": s.ops[id].Summary})
+				rows = append(rows, operationListEntry{ID: id, Summary: s.ops[id].Summary})
 			}
 			if len(rows) == 0 {
 				return &envelope{Status: "not_found", Summary: "No operations in group " + quote(group) + "."}, nil

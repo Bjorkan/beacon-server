@@ -56,29 +56,30 @@ func networkTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				if _, ok := sh.value.(map[string]any); !ok {
+				server, ok := sh.value.(map[string]any)
+				if !ok {
 					return nil, &callError{Code: codeInternal, Message: "Server info returned a missing or malformed object."}
 				}
 				names := make([]string, 0, len(s.tools))
 				for _, t := range s.tools {
 					names = append(names, t.name)
 				}
-				return &envelope{Summary: "Beacon server " + s.version + ", read-only access.", Data: map[string]any{
-					"server": sh.value,
-					"mcp": map[string]any{
-						"access":                 "read-only public data; no accounts, no writes",
-						"defaultLimit":           defaultLimit,
-						"maxLimit":               maxLimit,
-						"lookupsPerCall":         callMaxReads,
-						"callTimeoutSecs":        int(callDeadline / time.Second),
-						"requestsPerMinute":      s.rpmFor(budgetFrom(ctx).caller),
-						"maxConcurrent":          s.cfg.MaxConcurrent,
-						"maxConcurrentPerClient": s.cfg.MaxConcurrentPerClient,
-						"progressEnabled":        s.cfg.Progress,
-						"rateLimitUnit":          "HTTP requests plus upstream reads",
-						"operations":             len(s.ops),
-						"tools":                  names,
-						"liveSubscription":       s.subscriptionsOn(),
+				return &envelope{Summary: "Beacon server " + s.version + ", read-only access.", Data: serverInfoOutput{
+					Server: server,
+					MCP: mcpInfoOutput{
+						Access:                 "read-only public data; no accounts, no writes",
+						DefaultLimit:           defaultLimit,
+						MaxLimit:               maxLimit,
+						LookupsPerCall:         callMaxReads,
+						CallTimeoutSecs:        int(callDeadline / time.Second),
+						RequestsPerMinute:      s.rpmFor(budgetFrom(ctx).caller),
+						MaxConcurrent:          s.cfg.MaxConcurrent,
+						MaxConcurrentPerClient: s.cfg.MaxConcurrentPerClient,
+						ProgressEnabled:        s.cfg.Progress,
+						RateLimitUnit:          "HTTP requests plus upstream reads",
+						Operations:             len(s.ops),
+						Tools:                  names,
+						LiveSubscription:       s.subscriptionsOn(),
 					},
 				}}, nil
 			},
