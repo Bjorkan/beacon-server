@@ -29,7 +29,7 @@ func trafficTools() []*tool {
 				arg{name: "routeType", kind: "string", enum: []string{"transport_flood", "flood", "direct", "transport_direct"}, desc: "Route type."},
 				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				arg{name: "hashPrefix", kind: "string", desc: "Start of a packet hash, 4-16 hex characters."},
-				arg{name: "afterObservationId", kind: "integer", min: 0, max: 1<<53-1, desc: "Single-batch diagnostic read using an externally obtained observation ID; 0 starts from oldest retained matching observations. No next observation ID or cursor is available. Not with since, until, hashPrefix or cursor."},
+				arg{name: "afterObservationId", kind: "integer", min: 0, max: 1<<53 - 1, desc: "Single-batch diagnostic read using an externally obtained observation ID; 0 starts from oldest retained matching observations. No next observation ID or cursor is available. Not with since, until, hashPrefix or cursor."},
 				argSince, argUntil, argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
@@ -191,7 +191,7 @@ func trafficTools() []*tool {
 				arg{name: "channelId", kind: "integer", min: 1, max: 1<<31 - 1, desc: "Channel ID from beacon_list_channels."},
 				arg{name: "channelHash", kind: "string", desc: "Single-byte channel hash in hex. Not together with channelId."},
 				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
-				arg{name: "afterId", kind: "integer", min: 0, max: 1<<53-1, desc: "Catch up instead of searching: messages newer than this message ID, oldest first. Takes area and scope only. Use scope.nextAfterId to resume with the same filters; zero starts at oldest retained messages."},
+				arg{name: "afterId", kind: "integer", min: 0, max: 1<<53 - 1, desc: "Catch up instead of searching: messages newer than this message ID, oldest first. Takes area and scope only. Use scope.nextAfterId to resume with the same filters; zero starts at oldest retained messages."},
 				argSince, argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}

@@ -14,9 +14,9 @@ import (
 type toolProgressKey struct{}
 
 type toolProgress struct {
-	mu sync.Mutex
+	mu        sync.Mutex
 	completed int
-	notify func(context.Context, int)
+	notify    func(context.Context, int)
 }
 
 func withToolProgress(ctx context.Context, req *sdk.CallToolRequest) context.Context {
@@ -37,8 +37,8 @@ func withToolProgress(ctx context.Context, req *sdk.CallToolRequest) context.Con
 			// Total is intentionally omitted: backend work can depend on previous results.
 			_ = req.Session.NotifyProgress(ctx, &sdk.ProgressNotificationParams{
 				ProgressToken: token,
-				Progress: float64(completed),
-				Message: fmt.Sprintf("%d data lookup(s) completed", completed),
+				Progress:      float64(completed),
+				Message:       fmt.Sprintf("%d data lookup(s) completed", completed),
 			})
 		},
 	})

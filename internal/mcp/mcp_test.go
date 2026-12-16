@@ -742,7 +742,6 @@ func TestFullRateTableUsesASharedOverflowBudget(t *testing.T) {
 	}
 }
 
-
 func TestSignedChoiceUsesPresentedIDsAndOriginalArguments(t *testing.T) {
 	signer, err := newChoiceSigner()
 	if err != nil {

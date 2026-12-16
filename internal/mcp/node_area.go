@@ -30,7 +30,7 @@ func (s *service) selectedAreaCodes(ctx context.Context, q url.Values) ([]string
 			return nil, err
 		}
 		var rows []struct {
-			Slug string `json:"slug"`
+			Slug  string   `json:"slug"`
 			IATAs []string `json:"iatas"`
 		}
 		if err := json.Unmarshal(raw, &rows); err != nil {
@@ -263,7 +263,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	data := final.walk("", kept, a.detailed())
 	env := &envelope{Data: data, Page: page, Scope: scope,
 		Summary: fmt.Sprintf("%d matching node(s) from %d candidate rows. Area match: %s.", n, len(rows), mode),
-		Notes: []string{untrustedNote, "Advertised positions are self-reported, not independently verified. Historical hearing is not physical placement."}}
+		Notes:   []string{untrustedNote, "Advertised positions are self-reported, not independently verified. Historical hearing is not physical placement."}}
 	if page.HasMore {
 		env.Summary += " Candidate scan incomplete; continue with page.nextCursor even if no matches were returned."
 		env.Notes = append(env.Notes, "More candidate pages exist; this is not a complete area result. Reuse all filters with page.nextCursor.")
@@ -273,4 +273,3 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	}
 	return env, nil
 }
-

@@ -7,9 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -66,19 +66,19 @@ func networkTools() []*tool {
 				return &envelope{Summary: "Beacon server " + s.version + ", read-only access.", Data: map[string]any{
 					"server": sh.value,
 					"mcp": map[string]any{
-						"access":           "read-only public data; no accounts, no writes",
-						"defaultLimit":     defaultLimit,
-						"maxLimit":         maxLimit,
-						"lookupsPerCall":   callMaxReads,
-						"callTimeoutSecs":  int(callDeadline / time.Second),
-						"requestsPerMinute": s.rpmFor(budgetFrom(ctx).caller),
-						"maxConcurrent": s.cfg.MaxConcurrent,
+						"access":                 "read-only public data; no accounts, no writes",
+						"defaultLimit":           defaultLimit,
+						"maxLimit":               maxLimit,
+						"lookupsPerCall":         callMaxReads,
+						"callTimeoutSecs":        int(callDeadline / time.Second),
+						"requestsPerMinute":      s.rpmFor(budgetFrom(ctx).caller),
+						"maxConcurrent":          s.cfg.MaxConcurrent,
 						"maxConcurrentPerClient": s.cfg.MaxConcurrentPerClient,
-						"progressEnabled": s.cfg.Progress,
-						"rateLimitUnit": "HTTP requests plus upstream reads",
-						"operations":       len(s.ops),
-						"tools":            names,
-						"liveSubscription": s.subscriptionsOn(),
+						"progressEnabled":        s.cfg.Progress,
+						"rateLimitUnit":          "HTTP requests plus upstream reads",
+						"operations":             len(s.ops),
+						"tools":                  names,
+						"liveSubscription":       s.subscriptionsOn(),
 					},
 				}}, nil
 			},
@@ -383,7 +383,6 @@ func statWindow(ctx context.Context, s *service, a args, path, summary string) (
 	}
 	return env, nil
 }
-
 
 // scopeBreakdown prioritizes traffic before limiting the result; inventory mode can retain empty scopes.
 func scopeBreakdown(raw []byte, a args, scope map[string]any) (*envelope, error) {

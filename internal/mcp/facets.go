@@ -12,22 +12,22 @@ import (
 )
 
 func (s *service) suggestScope(ctx context.Context, env *envelope, requested string) {
-	rows, ok := env.Data.([]any)
+	rows, ok : = env.Data.([]any)
 	if !ok || len(rows) != 0 || (env.Page != nil && env.Page.HasMore) {
 		return
 	}
-	raw, err := s.get(ctx, "/scopes", nil)
+	raw, err : = s.get(ctx, "/scopes", nil)
 	if err != nil {
 		return // suggestions must not turn a valid empty result into an error
 	}
-	sh, err := shape(raw, true)
+	sh, err : = shape(raw, true)
 	if err != nil {
 		return
 	}
-	names, _ := sh.value.([]any)
+	names, _ : = sh.value.([]any)
 	var alternatives []string
-	for _, v := range names {
-		name, ok := v.(string)
+	for _, v : = range names {
+		name, ok : = v.(string)
 		if !ok {
 			continue
 		}
@@ -45,41 +45,41 @@ func (s *service) suggestScope(ctx context.Context, env *envelope, requested str
 	if env.Scope == nil {
 		env.Scope = map[string]any{}
 	}
-	env.Scope["didYouMean"] = map[string]any{"scope":alternatives,"source":"known_global_scope_names"}
+	env.Scope["didYouMean"] = map[string]any{"scope": alternatives, "source": "known_global_scope_names"}
 	env.Notes = append(env.Notes, "Scope names are case-sensitive. Suggested spellings are known names, not proof of traffic in the selected window. No filter was changed.")
 }
 
 func (s *service) addObserverTypeFacets(ctx context.Context, env *envelope, q url.Values) {
-	sample := cloneQuery(q)
+	sample : = cloneQuery(q)
 	sample.Del("type")
 	sample.Del("cursor")
 	sample.Del("pageCursor")
-	sample.Set("limit",fmt.Sprint(maxLimit))
-	raw, err := s.get(ctx,"/observers",sample)
+	sample.Set("limit", fmt.Sprint(maxLimit))
+	raw, err : = s.get(ctx, "/observers", sample)
 	if err != nil {
-		env.Notes = append(env.Notes,"Observer type facets unavailable; the main search result is unchanged.")
+		env.Notes = append(env.Notes, "Observer type facets unavailable; the main search result is unchanged.")
 		return
 	}
-	sh,err := shape(raw,true)
+	sh, err : = shape(raw, true)
 	if err != nil {
-		env.Notes = append(env.Notes,"Observer type facets unavailable; the main search result is unchanged.")
+		env.Notes = append(env.Notes, "Observer type facets unavailable; the main search result is unchanged.")
 		return
 	}
-	items,page,paged := splitPage(sh.value)
-	rows,ok := items.([]any)
+	items, page, paged : = splitPage(sh.value)
+	rows, ok : = items.([]any)
 	if !ok || !paged {
 		return
 	}
-	counts := map[string]int{}
-	unknown := 0
-	for _,v := range rows {
-		row,_ := v.(map[string]any)
-		name,_ := row["observerType"].(string)
+	counts : = map[string]int{}
+	unknown : = 0
+	for _, v : = range rows {
+		row, _ : = v.(map[string]any)
+		name, _ : = row["observerType"].(string)
 		if name == "" {
 			unknown++
 			continue
 		}
 		counts[name]++
 	}
-	env.Scope["typeFacets"] = map[string]any{"counts":counts,"sampledRows":len(rows),"unknownTypeRows":unknown,"complete":!page.HasMore,"sampleQuery":sample}
+	env.Scope["typeFacets"] = map[string]any{"counts": counts, "sampledRows": len(rows), "unknownTypeRows": unknown, "complete": !page.HasMore, "sampleQuery": sample}
 }

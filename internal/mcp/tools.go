@@ -133,30 +133,30 @@ func (t *tool) inputSchema() map[string]any {
 var envelopeSchema = map[string]any{
 	"type":       "object",
 	"properties": map[string]any{
-		"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}},
+		"status":  map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}},
 		"summary": map[string]any{"type": "string"},
-		"reason": map[string]any{"type": "string"},
-		"scope": map[string]any{"type": "object"},
-		"data": map[string]any{},
-		"page": map[string]any{"type": "object", "properties": map[string]any{
-			"hasMore": map[string]any{"type": "boolean"},
-			"nextCursor": map[string]any{"type": "string"},
-			"truncated": map[string]any{"type": "boolean"},
+		"reason":  map[string]any{"type": "string"},
+		"scope":   map[string]any{"type": "object"},
+		"data":    map[string]any{},
+		"page":    map[string]any{"type": "object", "properties": map[string]any{
+			"hasMore":       map[string]any{"type": "boolean"},
+			"nextCursor":    map[string]any{"type": "string"},
+			"truncated":     map[string]any{"type": "boolean"},
 			"returnedCount": map[string]any{"type": "integer"},
-			"totalCount": map[string]any{"type": "integer"},
+			"totalCount":    map[string]any{"type": "integer"},
 
 		}, "required": []string{"hasMore"}},
 		"candidates": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
-		"links": map[string]any{"type": "object"},
-		"notes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"error": map[string]any{"type": "object", "properties": map[string]any{
-			"code": map[string]any{"type": "string"},
-			"reason": map[string]any{"type": "string"},
-			"message": map[string]any{"type": "string"},
+		"links":      map[string]any{"type": "object"},
+		"notes":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"error":      map[string]any{"type": "object", "properties": map[string]any{
+			"code":              map[string]any{"type": "string"},
+			"reason":            map[string]any{"type": "string"},
+			"message":           map[string]any{"type": "string"},
 			"retryAfterSeconds": map[string]any{"type": "integer"},
 		}, "required": []string{"code", "message"}},
 	},
-	"required":   []string{"status"},
+	"required": []string{"status"},
 }
 
 // parse checks raw arguments against the tool's declared ones.

@@ -8,9 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
-	"slices"
 )
 
 // areaQuery works out whether a value is an IATA code or a region slug, using the server's own list.
@@ -376,7 +376,6 @@ func applyDirectoryCursor(token string, q url.Values) error {
 	q.Set("until", parts[2])
 	return nil
 }
-
 
 func canonicalAreaSet(codes []string) []string {
 	out := append([]string(nil), codes...)

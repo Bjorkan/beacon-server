@@ -46,8 +46,8 @@ func (s *service) resolveNode(ctx context.Context, ref string, areaQuery url.Val
 			return nil, err
 		}
 		var page struct {
-			Items []map[string]any `json:"items"`
-			HasMore bool `json:"hasMore"`
+			Items   []map[string]any `json:"items"`
+			HasMore bool             `json:"hasMore"`
 		}
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return nil, &callError{Code: codeInternal, Message: "The server returned data that could not be read."}
@@ -88,8 +88,8 @@ func (s *service) resolveObserver(ctx context.Context, ref string, areaQuery url
 		return nil, nil, err
 	}
 	var page struct {
-		Items []map[string]any `json:"items"`
-		HasMore bool `json:"hasMore"`
+		Items   []map[string]any `json:"items"`
+		HasMore bool             `json:"hasMore"`
 	}
 	if err := json.Unmarshal(raw, &page); err != nil {
 		return nil, nil, &callError{Code: codeInternal, Message: "The server returned data that could not be read."}
