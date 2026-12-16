@@ -277,17 +277,12 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 	}
 	ctx, cancel := withBudget(ctx, c)
 	defer cancel()
-	raw, answered := chosen(t, req)
-	// Treat echoed request state as untrusted. Re-resolve the original arguments,
-	// then accept a choice only if it belongs to the currently offered candidates.
-	env, err := s.runTool(ctx, t, c, req.Params.Arguments)
-	if err == nil && answered {
-		if validChoice(t, env, req) {
-			env, err = s.runTool(ctx, t, c, raw)
-		}
+	raw, env, answered, err := s.applyChoice(t, req)
+	if err == nil && env == nil {
+		env, err = s.runTool(ctx, t, c, raw)
 	}
 	if err == nil && !answered {
-		if ask := askWhich(t, env, req); ask != nil {
+		if ask := s.askWhich(t, env, req); ask != nil {
 			metrics.MCPToolCalls.WithLabelValues(t.name, "asked").Inc()
 			return ask
 		}
@@ -572,7 +567,7 @@ const choiceKey = "choice"
 
 // askWhich turns an ambiguous result into a question for the user, on clients that can show one.
 // The retry carries the answer; the server keeps no state in between.
-func askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sdk.CallToolResult {
+func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sdk.CallToolResult {
 	if env == nil || env.Status != "ambiguous" || env.choiceArg == "" || len(env.Candidates) < 2 {
 		return nil
 	}
@@ -598,8 +593,16 @@ func askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sdk.CallToolRes
 		ids = append(ids, id)
 		lines = append(lines, fmt.Sprintf("%s (%s)", quote(label), id))
 	}
+	canonical, err := json.Marshal(a)
+	if err != nil {
+		return nil
+	}
+	token, err := s.choices.seal(t.name, env.choiceArg, canonical, ids, time.Now())
+	if err != nil {
+		return nil
+	}
 	return &sdk.CallToolResult{
-		RequestState: env.choiceArg,
+		RequestState: token,
 		InputRequests: sdk.InputRequestMap{choiceKey: &sdk.ElicitParams{
 			Mode:    "form",
 			Message: "Several match. Which one do you mean?\n" + strings.Join(lines, "\n"),
@@ -612,63 +615,48 @@ func askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sdk.CallToolRes
 	}
 }
 
-// chosen applies the user's answer to an earlier question. The answer and the echoed state both come
-// from the client, so the state must name one of this tool's string arguments and the answer must be
-// a UUID; the tool then looks that ID up like any other.
-func chosen(t *tool, req *sdk.CallToolRequest) (json.RawMessage, bool) {
+// applyChoice accepts only a candidate actually offered by this server for
+// these original arguments. Invalid receipts never trigger a replacement
+// lookup. UUID lookup still checks that the selected entity exists.
+func (s *service) applyChoice(t *tool, req *sdk.CallToolRequest) (json.RawMessage, *envelope, bool, error) {
 	raw := req.Params.Arguments
+	if req.Params.RequestState == "" && len(req.Params.InputResponses) == 0 {
+		return raw, nil, false, nil
+	}
+	a, err := t.parse(raw)
+	if err != nil {
+		return nil, nil, true, err
+	}
+	if a.str("onAmbiguous") != "ask_user" {
+		return nil, nil, true, errInvalid("An interactive choice requires onAmbiguous=ask_user.")
+	}
 	answer, ok := req.Params.InputResponses[choiceKey].(*sdk.ElicitResult)
 	if !ok || answer == nil {
-		return raw, false
+		return nil, nil, true, errInvalid("Missing choice response. Repeat the original tool call.")
 	}
-	// From here the question has been asked once; never ask again in this call.
+	if answer.Action == "decline" || answer.Action == "cancel" {
+		return nil, &envelope{Status: "ambiguous", Summary: "No candidate was selected. Use return_candidates or supply a known entity ID."}, true, nil
+	}
 	id, _ := answer.Content["id"].(string)
-	target := req.Params.RequestState
-	valid := false
-	for _, a := range t.args {
-		valid = valid || a.name == target && a.kind == "string" && len(a.enum) == 0
+	if answer.Action != "accept" || !uuidSpec.MatchString(id) {
+		return nil, nil, true, errInvalid("The choice must be one of the offered entity IDs.")
 	}
-	if answer.Action != "accept" || !valid || !uuidSpec.MatchString(id) {
-		return raw, true
-	}
-	in := map[string]any{}
-	if len(raw) > 0 && json.Unmarshal(raw, &in) != nil {
-		return raw, true
-	}
-	if in == nil {
-		// "arguments": null decodes to a nil map.
-		in = map[string]any{}
-	}
-	in[target] = id
-	out, err := json.Marshal(in)
+	canonical, err := json.Marshal(a)
 	if err != nil {
-		return raw, true
+		return nil, nil, true, err
 	}
-	return out, true
-}
-
-
-// validChoice verifies a fresh candidate set instead of trusting client-supplied state.
-func validChoice(t *tool, env *envelope, req *sdk.CallToolRequest) bool {
-	a, err := t.parse(req.Params.Arguments)
-	if err != nil || a.str("onAmbiguous") != "ask_user" || env == nil ||
-		env.Status != "ambiguous" || env.choiceArg == "" || req.Params.RequestState != env.choiceArg {
-		return false
+	target, err := s.choices.open(req.Params.RequestState, t.name, canonical, id, time.Now())
+	if err != nil {
+		return nil, nil, true, errInvalid("Invalid or expired choice. Repeat the original tool call to obtain a new candidate list.")
 	}
-	answer, ok := req.Params.InputResponses[choiceKey].(*sdk.ElicitResult)
-	if !ok || answer == nil || answer.Action != "accept" {
-		return false
-	}
-	id, _ := answer.Content["id"].(string)
-	if !uuidSpec.MatchString(id) {
-		return false
-	}
-	for _, candidate := range env.Candidates {
-		if candidate["id"] == id {
-			return true
+	for _, spec := range t.args {
+		if spec.name == target && spec.kind == "string" && len(spec.enum) == 0 {
+			a[target] = id
+			out, err := json.Marshal(a)
+			return out, nil, true, err
 		}
 	}
-	return false
+	return nil, nil, true, errInvalid("The choice no longer matches this tool. Repeat the original call.")
 }
 
 // projectRows is deliberately limited to list identity fields, not path or
