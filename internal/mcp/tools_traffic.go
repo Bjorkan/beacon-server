@@ -29,7 +29,7 @@ func trafficTools() []*tool {
 				arg{name: "routeType", kind: "string", enum: []string{"transport_flood", "flood", "direct", "transport_direct"}, desc: "Route type."},
 				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				arg{name: "hashPrefix", kind: "string", desc: "Start of a packet hash, 4-16 hex characters."},
-				arg{name: "afterObservationId", kind: "integer", min: 1, desc: "Catch up instead of searching: packets with observations newer than this observation ID. Not with since, until, hashPrefix or cursor."},
+				arg{name: "afterObservationId", kind: "integer", min: 0, max: 1<<53-1, desc: "Observation continuation; 0 starts from the oldest retained matching observation. Not with since, until, hashPrefix or cursor. Not a commit-order watermark."},
 				argSince, argUntil, argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
@@ -55,7 +55,8 @@ func trafficTools() []*tool {
 						return nil, err
 					}
 					scope["effectiveQuery"] = q
-				raw, err := s.get(ctx, "/packets/backfill", q)
+					scope["limit"] = a.limit()
+					raw, err := s.get(ctx, "/packets/backfill", q)
 					if err != nil {
 						return nil, err
 					}
