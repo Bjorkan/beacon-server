@@ -16,7 +16,7 @@ func apiTools() []*tool {
 		desc: "The full set of public read operations behind this server, for the rare question the other tools do not cover. Without operation it lists IDs and summaries; with one it returns that operation's parameters. Run one with beacon_call_operation.",
 		args: []arg{
 			{name: "group", kind: "string", desc: "Only operations in this group, e.g. nodes, stats or routes."},
-			{name: "operation", kind: "string", desc: "An operation ID, to see its parameters."},
+			{name: "operation", kind: "string", desc: "An operation ID, to see its parameters. Takes precedence over group when both are given."},
 		},
 		run: func(_ context.Context, s *service, a args) (*envelope, error) {
 			if id := a.str("operation"); id != "" {
@@ -24,7 +24,20 @@ func apiTools() []*tool {
 				if !ok {
 					return &envelope{Status: "not_found", Summary: "There is no operation " + quote(id) + ". Call beacon_list_operations with no arguments to see them."}, nil
 				}
-				return &envelope{Data: op, Summary: op.ID + ": " + op.Summary}, nil
+				// The raw REST schema can allow a higher limit than MCP. Describe the
+				// effective contract without mutating the shared operation catalogue.
+				copyOp := *op
+				copyOp.Params = append([]Param(nil), op.Params...)
+				for i := range copyOp.Params {
+					p := &copyOp.Params[i]
+					if p.Name == "limit" && (p.Max == nil || *p.Max > float64(maxOperationLimit)) {
+						p.UpstreamMax = p.Max
+						max := float64(maxOperationLimit)
+						p.Max = &max
+						p.Description += " MCP limit: 50; use cursor where supported."
+					}
+				}
+				return &envelope{Data: copyOp, Summary: op.ID + ": " + op.Summary}, nil
 			}
 			group := strings.ToLower(a.str("group"))
 			rows := []map[string]any{}
