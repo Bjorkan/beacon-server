@@ -85,10 +85,10 @@ func (a args) limit() int { return a.integer("limit", defaultLimit) }
 // Arguments shared by many tools.
 var (
 	argDetail = arg{name: "detail", kind: "string", enum: []string{"concise", "detailed"},
-		desc: "concise (default), or detailed for every field with raw epoch-ms times."}
+		desc: "concise (default), or detailed for additional fields. Tool timestamps use ISO 8601 UTC; raw operations preserve epoch-ms."}
 	argLimit    = arg{name: "limit", kind: "integer", min: 1, max: maxLimit, desc: "Rows, 1-50. Default 20."}
 	argCursor   = arg{name: "cursor", kind: "string", desc: "page.nextCursor from the previous call, for the next page."}
-	argIATA     = arg{name: "iata", kind: "string", desc: "Area: IATA code(s), comma-separated, e.g. YOW. Give iata or region, not both."}
+	argIATA     = arg{name: "iata", kind: "string", desc: "Area: IATA code(s), comma-separated, e.g. YOW. Node membership means historical hearing, not physical placement. Give iata or region, not both."}
 	argRegion   = arg{name: "region", kind: "string", desc: "Area: region slug from beacon_list_areas."}
 	argSince    = arg{name: "since", kind: "string", desc: "Window start: an age (24h, 7d), a date or an ISO 8601 time."}
 	argUntil    = arg{name: "until", kind: "string", desc: "Window end, same formats. Default now."}
@@ -335,6 +335,10 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 	}
 	if env.Status == "" {
 		env.Status = "ok"
+	}
+	if t.name != "beacon_call_operation" {
+		env.Data = normalizeToolTimes("", env.Data)
+		normalizeToolTimes("", env.Candidates)
 	}
 	if env.Status == "ok" {
 		if err := projectRows(env, a); err != nil {
