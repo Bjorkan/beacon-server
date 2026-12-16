@@ -146,11 +146,13 @@ func entityTools() []*tool {
 			name: "beacon_search_nodes", title: "Search nodes",
 			desc: "List nodes with filters: area, type, name, scope or poller role. IATA membership means historically heard, not physical location. Use it to browse nodes; a page is not the total count. For one known node use beacon_get_node.",
 			args: with(areaArgs,
+				arg{name: "areaMatch", kind: "string", enum: []string{"heard_in", "located_in"}, desc: "heard_in (default): historically heard in the area. located_in: advertised coordinates inside configured borders; global candidate pages may be sparse. Requires area."},
+				arg{name: "heardSince", kind: "string", desc: "heard_in only: last hearing within the selected area at or after this age or ISO timestamp."},
 				arg{name: "name", kind: "string", desc: "Partial, case-insensitive name."},
 				arg{name: "type", kind: "string", enum: []string{"companion", "repeater", "room_server", "sensor"}, desc: "Node type."},
 				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				arg{name: "poller", kind: "boolean", desc: "true for nodes that poll others, false for the rest."},
-				arg{name: "sort", kind: "string", enum: []string{"lastSeen", "name", "type", "neighbors"}, desc: "Order. Default lastSeen, newest first."},
+				arg{name: "sort", kind: "string", enum: []string{"lastSeen", "name", "type", "neighbors", "lastHeardInArea"}, desc: "Default lastSeen globally. lastHeardInArea requires a selected area and a complete bounded candidate set (at most 50); narrow filters if more match."},
 				arg{name: "order", kind: "string", enum: []string{"asc", "desc"}, desc: "Direction."},
 				argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
@@ -172,12 +174,7 @@ func entityTools() []*tool {
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
-				scope["effectiveQuery"] = q
-				raw, err := s.get(ctx, "/nodes", q)
-				if err != nil {
-					return nil, err
-				}
-				return respondList(raw, a, scope, "node(s)")
+				return s.searchNodesWithArea(ctx, a, q, scope)
 			},
 		},
 		{
