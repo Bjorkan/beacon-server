@@ -165,7 +165,7 @@ func (cr *CachedReader) GetStatsPayloadBreakdownWindow(ctx context.Context, iata
 	}
 	reader, ok := cr.inner.(api.PayloadBreakdownWindowReader)
 	if !ok {
-		return nil, fmt.Errorf("bounded payload breakdown is not supported by this reader")
+		return nil, api.ErrPayloadBreakdownWindowUnsupported
 	}
 	if since.IsZero() {
 		since = until.UTC().Truncate(time.Hour).Add(-24 * time.Hour)
