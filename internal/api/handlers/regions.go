@@ -226,7 +226,7 @@ func resolveRegionIATAs(ctx context.Context, regionID, regionSlug string, reader
 // failed lookup through respondReaderError.
 func respondRegionError(w http.ResponseWriter, err error) {
 	if errors.Is(err, pgx.ErrNoRows) {
-		respondError(w, http.StatusNotFound, "Region not found. Use the region list to find a valid identifier.")
+		respondError(w, http.StatusBadRequest, "Region not found. Use the region list to find a valid identifier.")
 		return
 	}
 	if errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
