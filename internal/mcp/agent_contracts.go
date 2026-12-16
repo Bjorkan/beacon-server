@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // validateAreaQuery uses the deployment's own catalogue, not a global airport
@@ -156,5 +157,95 @@ func addSeriesCoverage(env *envelope) {
 		"status": status, "requestedHours": len(hours), "completeHours": complete,
 		"partialHours": partial, "missingHours": missing,
 	}
+	addSignalAverages(data["summary"])
+	for _, hour := range hours {
+		addSignalAverages(hour)
+	}
 	env.Summary = fmt.Sprintf("Hourly activity: %d complete, %d partial and %d missing hours. Missing hours are not zero-traffic hours. Packet counts sum hourly distinct hashes.", complete, partial, missing)
+}
+
+
+func addSignalAverages(v any) {
+	row, ok := v.(map[string]any)
+	if !ok {
+		return
+	}
+	for _, prefix := range []string{"rssi", "snr"} {
+		samples, has := row[prefix+"Samples"]
+		if !has {
+			continue
+		}
+		sum, hasSum := row[prefix+"Sum"]
+		if jsonNum(samples) > 0 && hasSum && sum != nil {
+			row[prefix+"Avg"] = jsonNum(sum) / jsonNum(samples)
+		} else {
+			row[prefix+"Avg"] = nil
+		}
+	}
+}
+
+// Overview is assembled from separate REST reads; expose inconsistencies
+// instead of silently assuming the snapshots share an identical rollup boundary.
+func addOverviewQuality(data map[string]any) {
+	overview, ok := data["overview"].(map[string]any)
+	if !ok {
+		return
+	}
+	hours := int(jsonNum(overview["windowHours"]))
+	coverage := "partial"
+	if hours >= 24 {
+		coverage = "complete"
+	} else if hours == 0 {
+		coverage = "missing"
+	}
+	quality := map[string]any{
+		"requestedHours": 24, "includedHours": hours, "status": coverage,
+		"packetCountType": "sum_of_hourly_distinct_hashes",
+		"payloadCountType": "observations",
+		"nodeAreaMatch": "historically_heard",
+		"coverageKind": "temporal_rollup_not_radio_coverage",
+	}
+	if rows, ok := data["payloadTypes"].([]any); ok {
+		total := float64(0)
+		for _, v := range rows {
+			row, _ := v.(map[string]any)
+			total += jsonNum(row["count"])
+		}
+		quality["payloadObservationTotal"] = total
+		if n, ok := overview["totalObservations"]; ok {
+			quality["payloadTotalMatchesOverview"] = total == jsonNum(n)
+		}
+	}
+	if n := jsonNum(overview["totalPackets"]); n > 0 {
+		quality["observationsPerHourlyDistinctPacket"] = jsonNum(overview["totalObservations"]) / n
+	}
+	data["quality"] = quality
+}
+
+// normalizeToolTimes keeps detailed and concise tool timestamps consistent
+// without altering the raw REST operation contract or opaque cursors.
+func normalizeToolTimes(key string, v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, child := range x {
+			x[k] = normalizeToolTimes(k, child)
+		}
+	case []any:
+		for i, child := range x {
+			x[i] = normalizeToolTimes(key, child)
+		}
+	case []map[string]any:
+		for _, child := range x {
+			normalizeToolTimes(key, child)
+		}
+	case json.Number:
+		if ms, err := x.Int64(); err == nil && timeKey(key) && ms >= 1e11 && ms < 1e14 {
+			return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
+		}
+	case float64:
+		if timeKey(key) && x >= 1e11 && x < 1e14 && x == float64(int64(x)) {
+			return time.UnixMilli(int64(x)).UTC().Format(time.RFC3339Nano)
+		}
+	}
+	return v
 }
