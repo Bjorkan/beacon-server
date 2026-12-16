@@ -12,14 +12,64 @@ import (
 	"time"
 )
 
+// areaCatalogue avoids repeatedly charging the same reference lookup while
+// resolving both sides of a comparison or expanding a region. It is not a
+// global cache and never outlives the call.
+func (s *service) areaCatalogue(ctx context.Context, path string) (json.RawMessage, error) {
+	b := budgetFrom(ctx)
+	if b == nil {
+		return s.get(ctx, path, nil)
+	}
+	b.mu.Lock()
+	raw, ok := b.catalogues[path]
+	b.mu.Unlock()
+	if ok {
+		return raw, nil
+	}
+	raw, err := s.get(ctx, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	if b.catalogues == nil {
+		b.catalogues = make(map[string]json.RawMessage)
+	}
+	b.catalogues[path] = raw
+	b.mu.Unlock()
+	return raw, nil
+}
+
 // validateAreaQuery uses the deployment's own catalogue, not a global airport
 // register. A configured area can legitimately have no observations.
 func (s *service) validateAreaQuery(ctx context.Context, q url.Values) error {
-	if codes := q.Get("iatas"); codes != "" {
-		return s.validateAreaCodes(ctx, codes, false)
+	codes := q.Get("iatas")
+	if codes == "" {
+		codes = q.Get("iata")
+	}
+	if codes != "" {
+		if err := s.validateAreaCodes(ctx, codes, false); err != nil {
+			return err
+		}
+	}
+	if regionID := q.Get("regionId"); regionID != "" {
+		// Match REST precedence: regionId wins over slug.
+		raw, err := s.areaCatalogue(ctx, "/regions")
+		if err != nil {
+			return err
+		}
+		var rows []struct { ID json.Number `json:"id"` }
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if row.ID.String() == regionID {
+				return nil
+			}
+		}
+		return &callError{Code: codeNotFound, Reason: "UNKNOWN_AREA", Message: "No region matches ID " + quote(regionID) + ". Use beacon_list_areas."}
 	}
 	if region := q.Get("region"); region != "" {
-		raw, err := s.get(ctx, "/regions", nil)
+		raw, err := s.areaCatalogue(ctx, "/regions")
 		if err != nil {
 			return err
 		}
@@ -41,7 +91,7 @@ func (s *service) validateAreaQuery(ctx context.Context, q url.Values) error {
 }
 
 func (s *service) validateAreaCodes(ctx context.Context, codes string, position bool) error {
-	raw, err := s.get(ctx, "/iatas", nil)
+	raw, err := s.areaCatalogue(ctx, "/iatas")
 	if err != nil {
 		return err
 	}
@@ -55,6 +105,9 @@ func (s *service) validateAreaCodes(ctx context.Context, codes string, position 
 	}
 	for _, code := range strings.Split(codes, ",") {
 		code = strings.ToUpper(strings.TrimSpace(code))
+		if !iataCode.MatchString(code) {
+			return errInvalid("%q is not an IATA code. Use beacon_list_areas.", code)
+		}
 		found := false
 		for _, row := range rows {
 			if row.IATA != code {
@@ -116,7 +169,7 @@ func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelop
 	n := len(rows)
 	env := &envelope{
 		Data: rows, Scope: scope,
-		Page: &pageInfo{HasMore: more, NextAfterObservationID: checkpoint, ReturnedCount: &n},
+		Page: &pageInfo{HasMore: more, NextAfterObservationID: &checkpoint, ReturnedCount: &n},
 		Summary: fmt.Sprintf("%d observation row(s); the same packet hash can occur more than once. Continue with page.nextAfterObservationId.", n),
 		Notes: []string{"Observation IDs are ordered by ID, not commit time. Concurrent inserts may require replay; deduplicate by observationId."},
 	}
