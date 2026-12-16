@@ -157,6 +157,9 @@ func (s *shaped) walkOpaque(v any, detailed bool) any {
 		}
 		return x
 	case string:
+		if x != "" {
+			s.userText = true
+		}
 		return s.walk("", x, detailed)
 	default:
 		return v

@@ -19,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
-
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/MeshCore-Beacon/beacon-server/internal/metrics"

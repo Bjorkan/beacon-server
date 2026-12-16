@@ -298,7 +298,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	data := final.walk("", kept, a.detailed())
 	env := &envelope{Data: data, Page: page, Scope: scope,
 		Summary: fmt.Sprintf("%d matching node(s) from %d candidate rows. Area match: %s.", n, scanned, mode),
-		Notes: final.appendNotes([]string{"Advertised positions are self-reported, not independently verified. Historical hearing is not physical placement."})}
+		Notes:   final.appendNotes([]string{"Advertised positions are self-reported, not independently verified. Historical hearing is not physical placement."})}
 	if page.HasMore {
 		env.Summary += " Candidate scan incomplete; continue with page.nextCursor even if no matches were returned."
 		env.Notes = append(env.Notes, "More candidate pages exist; this is not a complete area result. Reuse all filters with page.nextCursor.")
