@@ -1,0 +1,51 @@
+// Copyright 2026 Beacon Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package mcp
+
+import (
+	"testing"
+	"time"
+)
+
+func TestChoiceReceiptBindsPresentedCandidates(t *testing.T) {
+	s, err := newChoiceSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 16, 11, 0, 0, 0, time.UTC)
+	args := []byte(`{"node":"Tenhult","onAmbiguous":"ask_user"}`)
+	ids := []string{"first", "second"}
+	token, err := s.seal("nodeTool", "node", args, ids, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target, err := s.open(token, "nodeTool", args, "second", now); err != nil || target != "node" {
+		t.Fatalf("valid choice: %q, %v", target, err)
+	}
+	for _, tc := range []struct {
+		name, token, tool, id string
+		args                  []byte
+		at                    time.Time
+	}{
+		{"not presented", token, "nodeTool", "third", args, now},
+		{"different tool", token, "observerTool", "second", args, now},
+		{"changed arguments", token, "nodeTool", "second", []byte(`{"node":"Other"}`), now},
+		{"expired", token, "nodeTool", "second", args, now.Add(choiceTTL)},
+		{"tampered", "x" + token, "nodeTool", "second", args, now},
+		{"legacy unsigned", "node", "nodeTool", "second", args, now},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if target, err := s.open(tc.token, tc.tool, tc.args, tc.id, tc.at); err == nil {
+				t.Fatalf("accepted invalid receipt for %q", target)
+			}
+		})
+	}
+	other, err := newChoiceSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.open(token, "nodeTool", args, "second", now); err == nil {
+		t.Fatal("receipt survived signing key rotation")
+	}
+}
