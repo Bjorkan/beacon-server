@@ -277,7 +277,7 @@ func addOverviewQuality(data map[string]any) {
 		"coverageKind":     "temporal_rollup_not_radio_coverage",
 		"overviewWindow":   map[string]any{"since": overview["since"], "until": overview["until"]},
 		"payloadWindow":    map[string]any{"since": overview["since"], "until": nil, "endPolicy": "latest_available_rollups"},
-		"windowAlignment": "start_only",
+		"windowAlignment":  "start_only",
 		"nodeTypeWindow":   "historical_association_no_time_filter",
 		"sharedSnapshot":   false,
 	}
