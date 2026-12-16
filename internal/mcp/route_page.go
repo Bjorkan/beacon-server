@@ -23,10 +23,10 @@ type routePageCursor struct {
 }
 
 func (s *service) listRoutePage(ctx context.Context, a args, q url.Values, scope map[string]any) (*envelope, error) {
-	area : = strings.Join(canonicalAreaSet(strings.Split(q.Get("iatas"), ",")), ",")
-	hops : = q.Get("hopCount")
-	if token : = a.str("cursor"); token != "" {
-		raw, err : = base64.RawURLEncoding.DecodeString(token)
+	area := strings.Join(canonicalAreaSet(strings.Split(q.Get("iatas"), ",")), ",")
+	hops := q.Get("hopCount")
+	if token := a.str("cursor"); token != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(token)
 		var cursor routePageCursor
 		if err != nil || json.Unmarshal(raw, &cursor) != nil || cursor.Area != area || cursor.Hops != hops || cursor.ID <= 0 || cursor.LastSeen <= 0 {
 			return nil, errInvalid("Invalid route cursor or changed filters. Reuse page.nextCursor with the same iata and hopCount.")
@@ -36,41 +36,41 @@ func (s *service) listRoutePage(ctx context.Context, a args, q url.Values, scope
 	}
 	scope["effectiveQuery"] = q
 	scope["limit"] = a.limit()
-	raw, err : = s.get(ctx, "/routes", q)
+	raw, err := s.get(ctx, "/routes", q)
 	if err != nil {
 		return nil, err
 	}
-	sh, err : = shape(raw, true)
+	sh, err := shape(raw, true)
 	if err != nil {
 		return nil, err
 	}
-	rows, ok : = sh.value.([]any)
+	rows, ok := sh.value.([]any)
 	if !ok {
 		return nil, &callError{Code: codeInternal, Message: "Route listing returned an unexpected result."}
 	}
-	more : = len(rows) > a.limit()
+	more := len(rows) > a.limit()
 	if more {
 		rows = rows[:a.limit()]
 	}
-	n : = len(rows)
-	page : = &pageInfo{HasMore: more, ReturnedCount: &n}
+	n := len(rows)
+	page := &pageInfo{HasMore: more, ReturnedCount: &n}
 	if more {
-		last, _ : = rows[n-1].(map[string]any)
-		idValue, _ : = last["id"].(json.Number)
-		timeValue, _ : = last["lastSeen"].(json.Number)
-		id, e1 : = idValue.Int64()
-		at, e2 : = timeValue.Int64()
+		last, _ := rows[n-1].(map[string]any)
+		idValue, _ := last["id"].(json.Number)
+		timeValue, _ := last["lastSeen"].(json.Number)
+		id, e1 := idValue.Int64()
+		at, e2 := timeValue.Int64()
 		if e1 != nil || e2 != nil || id <= 0 || at <= 0 {
 			return nil, &callError{Code: codeInternal, Message: "Route result has no valid continuation key."}
 		}
-		b, err : = json.Marshal(routePageCursor{Area: area, Hops: hops, LastSeen: at, ID: id})
+		b, err := json.Marshal(routePageCursor{Area: area, Hops: hops, LastSeen: at, ID: id})
 		if err != nil {
 			return nil, err
 		}
 		page.NextCursor = base64.RawURLEncoding.EncodeToString(b)
 	}
-	final : = shaped{}
-	env : = &envelope{Data: final.walk("", rows, a.detailed()), Page: page, Scope: scope, Summary: fmt.Sprintf("%d saved route(s). Observation counts are historical, not evidence of present reachability.", n), Notes: []string{untrustedNote}}
+	final := shaped{}
+	env := &envelope{Data: final.walk("", rows, a.detailed()), Page: page, Scope: scope, Summary: fmt.Sprintf("%d saved route(s). Observation counts are historical, not evidence of present reachability.", n), Notes: []string{untrustedNote}}
 	if more {
 		env.Notes = append(env.Notes, "Continue with page.nextCursor and the same filters; routes may change between pages.")
 	}

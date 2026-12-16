@@ -8,13 +8,13 @@ import "maps"
 // Keep the shared envelope and specialize only stable fields. Optional fields
 // can be omitted by projection, compact output, or absent upstream values.
 func outputSchema(name string) map[string]any {
-	schema : = maps.Clone(envelopeSchema)
-	properties : = maps.Clone(envelopeSchema["properties"].(map[string]any))
+	schema := maps.Clone(envelopeSchema)
+	properties := maps.Clone(envelopeSchema["properties"].(map[string]any))
 	schema["properties"] = properties
-	str : = func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
-	integer : = func(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
-	obj : = func(props map[string]any) map[string]any { return map[string]any{"type": "object", "properties": props} }
-	list : = func(props map[string]any) map[string]any { return map[string]any{"type": "array", "items": obj(props)} }
+	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+	integer := func(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
+	obj := func(props map[string]any) map[string]any { return map[string]any{"type": "object", "properties": props} }
+	list := func(props map[string]any) map[string]any { return map[string]any{"type": "array", "items": obj(props)} }
 	switch name {
 	case "beacon_search_nodes":
 		properties["data"] = list(map[string]any{
