@@ -131,18 +131,3 @@ func apiTools() []*tool {
 	}
 	return []*tool{list, call}
 }
-
-// objectArg reads a free-form object argument.
-func objectArg(v any) (map[string]any, bool) {
-	switch x := v.(type) {
-	case map[string]any:
-		return x, true
-	case string:
-		// Some clients send nested objects as JSON text.
-		out := map[string]any{}
-		if decodeArguments([]byte(x), &out) == nil {
-			return out, true
-		}
-	}
-	return nil, false
-}

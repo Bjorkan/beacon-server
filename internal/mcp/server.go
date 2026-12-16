@@ -110,7 +110,10 @@ func New(o Options) http.Handler {
 	}
 	s.server = sdk.NewServer(&sdk.Implementation{Name: "beacon", Title: "MeshCore Beacon", Version: o.ServerVersion}, opts)
 	s.server.AddReceivingMiddleware(s.limitMiddleware)
-	s.registerTools()
+	if err := s.registerTools(); err != nil {
+		slog.Error("mcp: disabled, invalid tool schema", "component", "mcp", "error", err)
+		return http.NotFoundHandler()
+	}
 	s.registerResources()
 	s.registerPrompts()
 	s.registerSkills()

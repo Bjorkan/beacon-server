@@ -322,7 +322,9 @@ func normalizeToolTimes(key string, v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		for k, child := range x {
-			x[k] = normalizeToolTimes(k, child)
+			if k != "metadata" && k != "statusMetadata" && k != "parsedPayload" {
+				x[k] = normalizeToolTimes(k, child)
+			}
 		}
 	case []any:
 		for i, child := range x {

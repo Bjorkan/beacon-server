@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -118,5 +119,42 @@ func TestMalformedOriginRejected(t *testing.T) {
 	r.Header.Set("Origin", "https://beacon.test")
 	if !s.originAllowed(r) {
 		t.Fatal("rejected same-host HTTPS origin")
+	}
+}
+
+func TestPhysicalSearchFillsSparsePagesWithoutSkippingMatches(t *testing.T) {
+	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"}]`)
+	f.json("/iatas/YOW/border", `{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[-76,45],[-75,45],[-75,46],[-76,46],[-76,45]]]}}`)
+	f.routes["/nodes"] = func(r *http.Request) (int, string) {
+		q := r.URL.Query()
+		switch q.Get("pageCursor") {
+		case "":
+			if q.Get("limit") != "2" {
+				t.Errorf("initial limit: %s", q.Get("limit"))
+			}
+			return 200, `{"items":[{"id":"` + nodeA + `","lat":44,"lng":-75.5},{"id":"` + nodeB + `","lat":45.5,"lng":-75.5}],"hasMore":true,"nextPageCursor":"p2"}`
+		case "p2":
+			if q.Get("limit") != "1" {
+				t.Errorf("continuation must request only remaining slots: %s", q.Get("limit"))
+			}
+			return 200, `{"items":[{"id":"00000000-0000-0000-0000-000000000003","lat":45.6,"lng":-75.5}],"hasMore":true,"nextPageCursor":"p3"}`
+		case "p3":
+			return 200, `{"items":[{"id":"00000000-0000-0000-0000-000000000004","lat":45.7,"lng":-75.5}],"hasMore":false}`
+		default:
+			t.Errorf("unexpected cursor: %s", q.Get("pageCursor"))
+			return 500, "{}"
+		}
+	}
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	args := map[string]any{"iata": "YOW", "areaMatch": "located_in", "limit": 2}
+	env, res := call(t, cs, "beacon_search_nodes", args)
+	if res.IsError || count(env.Data) != 2 || env.Page == nil || !env.Page.HasMore || env.Page.NextCursor == "" || env.Scope["candidatePagesScanned"] != float64(2) {
+		t.Fatalf("sparse page: %+v", env)
+	}
+	args["cursor"] = env.Page.NextCursor
+	env, res = call(t, cs, "beacon_search_nodes", args)
+	if res.IsError || count(env.Data) != 1 || env.Page == nil || env.Page.HasMore || env.Data.([]any)[0].(map[string]any)["id"] != "00000000-0000-0000-0000-000000000004" {
+		t.Fatalf("next page lost or repeated matches: %+v", env)
 	}
 }

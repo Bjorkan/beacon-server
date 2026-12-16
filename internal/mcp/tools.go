@@ -294,13 +294,12 @@ func contains(list []string, s string) bool {
 }
 
 // register adds the tool to the server with read-only annotations.
-func (s *service) register(t *tool) {
+func (s *service) register(t *tool) error {
 	closed := false
 	schema := outputSchema(t.name)
 	validator, err := resolveSchema(schema)
 	if err != nil {
-		// An invalid static schema is a programming error, not a client error.
-		panic(fmt.Errorf("mcp: invalid output schema for %s: %w", t.name, err))
+		return fmt.Errorf("mcp: invalid output schema for %s: %w", t.name, err)
 	}
 	s.server.AddTool(&sdk.Tool{
 		Name: t.name, Title: t.title, Description: t.desc,
@@ -310,6 +309,7 @@ func (s *service) register(t *tool) {
 		return s.callTool(ctx, t, req, validator), nil
 	})
 	s.tools = append(s.tools, t)
+	return nil
 }
 
 // callTool runs one tool call inside its limits and turns the outcome into a result. Failures come
@@ -605,6 +605,9 @@ func applyCursor(a args, q url.Values) error {
 
 // respondList shapes a REST list answer (a page object or a bare array) into an envelope.
 func respondList(raw json.RawMessage, a args, scope map[string]any, what string) (*envelope, error) {
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return nil, &callError{Code: codeInternal, Message: "The server returned an empty body instead of a list."}
+	}
 	sh, err := shape(raw, a.detailed())
 	if err != nil {
 		return nil, err
@@ -642,10 +645,13 @@ func respondOne(raw json.RawMessage, a args, scope map[string]any, summary strin
 }
 
 // registerTools adds every tool in a fixed order, so the list is the same for every client.
-func (s *service) registerTools() {
+func (s *service) registerTools() error {
 	for _, t := range allTools() {
-		s.register(t)
+		if err := s.register(t); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func allTools() []*tool {

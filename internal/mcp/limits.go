@@ -162,6 +162,16 @@ func budgetFrom(ctx context.Context) *budget {
 	return b
 }
 
+// remainingReads is a snapshot used to stop optional work before exhausting the budget.
+func (b *budget) remainingReads() int {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.reads
+}
+
 // spendRead counts one REST read against the call's allowance.
 func (b *budget) spendRead() bool {
 	b.mu.Lock()

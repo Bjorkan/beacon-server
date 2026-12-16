@@ -137,6 +137,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 		zero := 0
 		scope["areaMatch"] = mode
 		scope["candidateRowsScanned"] = 0
+		scope["candidatePagesScanned"] = 0
 		scope["unknownPositionRows"] = 0
 		scope["candidateScanHasMore"] = false
 		return &envelope{Data: []any{}, Page: &pageInfo{ReturnedCount: &zero, TotalCount: &zero}, Scope: scope, Summary: "The selected region has no member areas; no physical matches."}, nil
@@ -174,52 +175,86 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	if !selectedArea {
 		return respondList(raw, a, scope, "node(s)")
 	}
-	// Keep numeric timestamps for filtering; restore requested output shaping
-	// after membership and sorting, including text cleanup and compact fields.
-	sh, err := shape(raw, true)
-	if err != nil {
-		return nil, err
-	}
-	rows, page, err := checkedList(sh.value, true)
-	if err != nil {
-		return nil, err
-	}
-	if localSort && page.HasMore {
-		return nil, errInvalid("lastHeardInArea requires at most 50 candidates. Narrow the name, type or area; no partial ranking is returned.")
-	}
+	// Keep numeric timestamps until membership and ranking are computed.
+	// When local filtering creates sparse pages, spend at most three candidate
+	// reads in total, never requesting more rows than there are free result slots.
 	selected := map[string]bool{}
 	for _, code := range codes {
 		selected[code] = true
 	}
-	kept := make([]any, 0, len(rows))
-	unknown := 0
-	for _, v := range rows {
-		row, ok := v.(map[string]any)
-		if !ok {
-			return nil, &callError{Code: codeInternal, Message: "Node search returned a malformed row."}
+	kept := make([]any, 0, a.limit())
+	unknown, scanned, pages := 0, 0, 0
+	textModified := false
+	var page *pageInfo
+	query := cloneQuery(q)
+	seenCursors := map[string]bool{}
+	for {
+		sh, err := shape(raw, true)
+		if err != nil {
+			return nil, err
 		}
-		latest := lastHeardInArea(row, selected)
-		if latest > 0 {
-			row["lastHeardInArea"] = time.UnixMilli(latest).UTC().Format(time.RFC3339Nano)
-		} else {
-			row["lastHeardInArea"] = nil
+		rows, next, err := checkedList(sh.value, true)
+		if err != nil {
+			return nil, err
 		}
-		if mode == "located_in" {
-			// Use the existing repeater classifier purely as a geometry predicate.
-			// The node role is deliberately not used to determine physical membership.
-			foreign := local.PossiblyForeign(int16(meshcore.AdvertTypeRepeater), numberPointer(row["lat"]), numberPointer(row["lng"]))
-			if foreign == nil {
-				unknown++
+		page = next
+		pages++
+		scanned += len(rows)
+		textModified = textModified || sh.textModified
+		if localSort && page.HasMore {
+			return nil, errInvalid("lastHeardInArea requires at most 50 candidates. Narrow the name, type or area; no partial ranking is returned.")
+		}
+		for _, v := range rows {
+			row, ok := v.(map[string]any)
+			if !ok {
+				return nil, &callError{Code: codeInternal, Message: "Node search returned a malformed row."}
+			}
+			latest := lastHeardInArea(row, selected)
+			if latest > 0 {
+				row["lastHeardInArea"] = time.UnixMilli(latest).UTC().Format(time.RFC3339Nano)
+			} else {
+				row["lastHeardInArea"] = nil
+			}
+			if mode == "located_in" {
+				// Reuse the existing classifier as a geometry predicate, independent of node role.
+				foreign := local.PossiblyForeign(int16(meshcore.AdvertTypeRepeater), numberPointer(row["lat"]), numberPointer(row["lng"]))
+				if foreign == nil {
+					unknown++
+					continue
+				}
+				if *foreign {
+					continue
+				}
+				row["locationMatch"] = "inside_configured_border"
+			} else if a.has("heardSince") && (latest == 0 || latest < since) {
 				continue
 			}
-			if *foreign {
-				continue
-			}
-			row["locationMatch"] = "inside_configured_border"
-		} else if a.has("heardSince") && (latest == 0 || latest < since) {
-			continue
+			kept = append(kept, row)
 		}
-		kept = append(kept, row)
+		localFilter := mode == "located_in" || a.has("heardSince")
+		if localFilter && !localSort && len(kept) > a.limit() {
+			return nil, &callError{Code: codeInternal, Message: "Node search exceeded the requested page size; no cursor was advanced."}
+		}
+		if !localFilter || localSort || !page.HasMore {
+			break
+		}
+		if page.NextCursor == "" || seenCursors[page.NextCursor] || page.NextCursor == a.str("cursor") {
+			return nil, &callError{Code: codeInternal, Message: "Node search did not return a progressing continuation."}
+		}
+		seenCursors[page.NextCursor] = true
+		if len(kept) >= a.limit() || pages >= 3 || budgetFrom(ctx).remainingReads() == 0 || ctx.Err() != nil {
+			break
+		}
+		query.Del("cursor")
+		query.Del("pageCursor")
+		if err := applyCursor(args{"cursor": page.NextCursor}, query); err != nil {
+			return nil, err
+		}
+		query.Set("limit", fmt.Sprint(a.limit()-len(kept)))
+		raw, err = s.get(ctx, "/nodes", query)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if localSort {
 		asc := a.str("order") == "asc"
@@ -249,17 +284,21 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	}
 	n := len(kept)
 	page.ReturnedCount = &n
-	scope["candidateRowsScanned"] = len(rows)
+	scope["candidateRowsScanned"] = scanned
+	scope["candidatePagesScanned"] = pages
+	if pages > 1 {
+		scope["lastCandidateQuery"] = query
+	}
 	scope["unknownPositionRows"] = unknown
 	scope["candidateScanHasMore"] = page.HasMore
 	if localSort {
 		scope["rankingScope"] = "complete_bounded_candidate_set"
 	}
-	final := shaped{}
+	final := shaped{userText: true, textModified: textModified}
 	data := final.walk("", kept, a.detailed())
 	env := &envelope{Data: data, Page: page, Scope: scope,
-		Summary: fmt.Sprintf("%d matching node(s) from %d candidate rows. Area match: %s.", n, len(rows), mode),
-		Notes:   []string{untrustedNote, "Advertised positions are self-reported, not independently verified. Historical hearing is not physical placement."}}
+		Summary: fmt.Sprintf("%d matching node(s) from %d candidate rows. Area match: %s.", n, scanned, mode),
+		Notes: final.appendNotes([]string{"Advertised positions are self-reported, not independently verified. Historical hearing is not physical placement."})}
 	if page.HasMore {
 		env.Summary += " Candidate scan incomplete; continue with page.nextCursor even if no matches were returned."
 		env.Notes = append(env.Notes, "More candidate pages exist; this is not a complete area result. Reuse all filters with page.nextCursor.")

@@ -33,11 +33,12 @@ func TestExactIntegerValidation(t *testing.T) {
 			t.Fatalf("raw number accepted: %v", raw)
 		}
 	}
-	if _, ok := objectArg("null"); ok {
-		t.Fatal("null string accepted as an object")
+	var obj map[string]any
+	if err := decodeArguments([]byte(`null`), &obj); err == nil {
+		t.Fatal("null accepted as an object")
 	}
-	if obj, ok := objectArg(`{"limit":1.00000000000000001}`); !ok {
-		t.Fatal("object text was rejected")
+	if err := decodeArguments([]byte(`{"limit":1.00000000000000001}`), &obj); err != nil {
+		t.Fatal(err)
 	} else if _, err := paramString(Param{Name: "limit", Type: "integer"}, obj["limit"]); err == nil {
 		t.Fatal("nested object rounded a fraction")
 	}

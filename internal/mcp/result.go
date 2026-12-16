@@ -69,7 +69,7 @@ type shaped struct {
 }
 
 // shape decodes a REST body. Concise drops bulky fields and nulls, shortens long strings and turns
-// epoch-millisecond times into ISO 8601. Both modes strip control characters from strings.
+// epoch-millisecond times into ISO 8601. Detailed message content retains formatting.
 func shape(raw json.RawMessage, detailed bool) (shaped, error) {
 	// A read with nothing to return (no border configured, say) is an empty answer, not a failure.
 	if len(bytes.TrimSpace(raw)) == 0 {
@@ -97,7 +97,11 @@ func (s *shaped) walk(key string, v any, detailed bool) any {
 			if !detailed && (conciseDrop[k] || child == nil && k != "items" && k != "hasMore") {
 				continue
 			}
-			out[k] = s.walk(k, child, detailed)
+			if k == "metadata" || k == "statusMetadata" || k == "parsedPayload" {
+				out[k] = s.walkOpaque(child, detailed)
+			} else {
+				out[k] = s.walk(k, child, detailed)
+			}
 		}
 		return out
 	case []any:
@@ -137,6 +141,28 @@ func (s *shaped) walk(key string, v any, detailed bool) any {
 	return v
 }
 
+// User-defined metadata is not governed by the API timestamp field list.
+// Still bound strings and retain the original shape.
+func (s *shaped) walkOpaque(v any, detailed bool) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, child := range x {
+			out[k] = s.walkOpaque(child, detailed)
+		}
+		return out
+	case []any:
+		for i, child := range x {
+			x[i] = s.walkOpaque(child, detailed)
+		}
+		return x
+	case string:
+		return s.walk("", x, detailed)
+	default:
+		return v
+	}
+}
+
 // Only known API time fields are converted. Arbitrary names ending in At/Seen
 // (for example fields supplied by observer metadata) are not timestamps.
 func timeKey(k string) bool {
@@ -147,7 +173,9 @@ func timeKey(k string) bool {
 		"computedAt", "newest", "lastAdvertAt", "sampledAt", "generatedAt",
 		"receivedAt", "lastAttempt", "lastOk", "latestReadingAt", "lastStatusAt",
 		"lastPacketAt", "lastSeenAt", "firstHeardAt", "lastHeardAt", "pausedUntil",
-		"reportedAt", "latestReading", "latestTrustedReading", "stateAt", "lastSent", "expiresAt":
+		"reportedAt", "latestReading", "latestTrustedReading", "stateAt", "lastSent", "expiresAt",
+		"lastLoginAt", "lastSentAt", "stateChangedAt", "updatedAt", "fetchedAt", "scopesCheckedAt",
+		"observedAt", "uploadedAt", "latestRecordedAt", "lastUsedAt":
 		return true
 	}
 	return false
