@@ -278,7 +278,7 @@ func entityTools() []*tool {
 			arg{name: "areaMatch", enum: []string{"heard_in", "located_in"}},
 			arg{name: "type", enum: []string{"companion", "repeater", "room_server", "sensor"}},
 			arg{name: "sort", enum: []string{"lastSeen", "name", "type", "neighbors", "lastHeardInArea"}},
-			arg{name: "order", enum: []string{"asc", "desc"}},),
+			arg{name: "order", enum: []string{"asc", "desc"}}),
 		{
 			name: "beacon_get_node", title: "Get a node",
 			desc: "Node identity, type, advertised location, last seen, clock, neighbors and polling.",
@@ -494,7 +494,7 @@ func entityTools() []*tool {
 			},
 		}, searchObserversInput.arguments,
 			argLimit,
-			arg{name: "status", enum: []string{"online", "offline"}},),
+			arg{name: "status", enum: []string{"online", "offline"}}),
 		{
 			name: "beacon_get_observer", title: "Get an observer",
 			desc: "Observer identity, area, status, radio settings, firmware, brokers, battery and uptime.",

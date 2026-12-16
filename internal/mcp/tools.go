@@ -133,6 +133,9 @@ func (s *service) runToolArgs(ctx context.Context, t *tool, c caller, a, filterA
 		}
 		return nil, err
 	}
+	if env == nil {
+		return nil, &callError{Code: codeInternal, Message: "The server returned no tool result."}
+	}
 	if env.Status == "" {
 		env.Status = "ok"
 	}

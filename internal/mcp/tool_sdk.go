@@ -163,6 +163,11 @@ func (s *service) toolCallMiddleware(ctx context.Context, method string, req sdk
 	if !ok || result == nil {
 		return res, err
 	}
+	if !result.IsError && len(result.InputRequests) == 0 {
+		if body, ok := result.StructuredContent.(json.RawMessage); ok && len(body) > resultMaxBytes {
+			result = toResult(&envelope{Status: "error", Error: &callError{Code: codeTooLarge, Message: "The result is too large to return. Lower the limit or narrow the filters."}})
+		}
+	}
 	if result.IsError && result.StructuredContent == nil {
 		// SDK rejects invalid arguments before calling the typed handler.
 		// Do not echo arbitrary input values from its validation diagnostics.
