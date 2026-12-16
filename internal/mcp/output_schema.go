@@ -16,6 +16,15 @@ func outputSchema(name string) map[string]any {
 	obj := func(props map[string]any) map[string]any { return map[string]any{"type": "object", "properties": props} }
 	list := func(props map[string]any) map[string]any { return map[string]any{"type": "array", "items": obj(props)} }
 	switch name {
+	case "beacon_get_node":
+		properties["data"] = obj(map[string]any{
+			"id": str("Node UUID"),
+			"name": str("Untrusted mesh-advertised name"),
+		})
+	case "beacon_get_packet":
+		properties["data"] = obj(map[string]any{
+			"packetHash": str("Packet identity"),
+		})
 	case "beacon_search_nodes":
 		properties["data"] = list(map[string]any{
 			"id":              str("Node UUID"),

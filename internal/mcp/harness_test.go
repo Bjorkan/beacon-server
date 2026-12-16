@@ -122,8 +122,8 @@ func call(t *testing.T, cs *sdk.ClientSession, name string, arguments map[string
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
-	if len(res.Content) != 1 {
-		t.Fatalf("%s: want one content block, got %d", name, len(res.Content))
+	if len(res.Content) == 0 {
+		t.Fatalf("%s: missing text content", name)
 	}
 	text, ok := res.Content[0].(*sdk.TextContent)
 	if !ok {
@@ -132,6 +132,12 @@ func call(t *testing.T, cs *sdk.ClientSession, name string, arguments map[string
 	var env envelope
 	if err := json.Unmarshal([]byte(text.Text), &env); err != nil {
 		t.Fatalf("%s: envelope: %v\n%s", name, err, text.Text)
+	}
+	for _, block := range res.Content[1:] {
+		link, ok := block.(*sdk.ResourceLink)
+		if !ok || link.URI != env.Links["resource"] {
+			t.Fatalf("%s: unexpected resource link: %v", name, block)
+		}
 	}
 	return env, res
 }

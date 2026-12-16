@@ -54,17 +54,19 @@ func entityScope(kind string, e *entity) map[string]any {
 }
 
 func (s *service) nodeLinks(id string) map[string]any {
-	if s.webURL == "" {
-		return nil
+	links := map[string]any{"resource": "beacon://nodes/" + id}
+	if s.webURL != "" {
+		links["web"] = s.webURL + "/?node=" + url.QueryEscape(id)
 	}
-	return map[string]any{"web": s.webURL + "/?node=" + url.QueryEscape(id)}
+	return links
 }
 
 func (s *service) packetLinks(hash string) map[string]any {
-	if s.webURL == "" {
-		return nil
+	links := map[string]any{"resource": "beacon://packets/" + hash}
+	if s.webURL != "" {
+		links["web"] = s.webURL + "/?hash=" + url.QueryEscape(hash) + "&analyze=1"
 	}
-	return map[string]any{"web": s.webURL + "/?hash=" + url.QueryEscape(hash) + "&analyze=1"}
+	return links
 }
 
 var nodeArgs = with(areaArgs, argNode, argDetail)

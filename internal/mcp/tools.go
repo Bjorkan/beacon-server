@@ -147,7 +147,10 @@ var envelopeSchema = map[string]any{
 
 		}, "required": []string{"hasMore"}},
 		"candidates": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
-		"links":      map[string]any{"type": "object"},
+		"links": map[string]any{"type": "object", "properties": map[string]any{
+			"web":      map[string]any{"type": "string", "description": "Beacon web UI URL"},
+			"resource": map[string]any{"type": "string", "description": "MCP resource URI; read with resources/read"},
+		}},
 		"notes":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		"error":      map[string]any{"type": "object", "properties": map[string]any{
 			"code":              map[string]any{"type": "string"},
@@ -370,8 +373,19 @@ func toResult(env *envelope) *sdk.CallToolResult {
 			Message: "The result is too large to return. Lower the limit, narrow the area or time range, or use detail=concise."}}
 		body, _ = json.Marshal(env)
 	}
+	content := []sdk.Content{&sdk.TextContent{Text: string(body)}}
+	if env.Status == "ok" {
+		if uri, ok := env.Links["resource"].(string); ok {
+			for _, route := range resourceRoutes {
+				if route.pattern.MatchString(uri) {
+					content = append(content, &sdk.ResourceLink{URI: uri, Name: route.name, Title: route.title, Description: route.desc, MIMEType: jsonT})
+					break
+				}
+			}
+		}
+	}
 	return &sdk.CallToolResult{
-		Content:           []sdk.Content{&sdk.TextContent{Text: string(body)}},
+		Content:           content,
 		StructuredContent: json.RawMessage(body),
 		IsError:           env.Status == "error",
 	}
