@@ -273,6 +273,8 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 	if req.Extra != nil {
 		c = callerFrom(req.Extra.Header)
 	}
+	ctx, cancel := withBudget(ctx, c)
+	defer cancel()
 	raw, answered := chosen(t, req)
 	// Treat echoed request state as untrusted. Re-resolve the original arguments,
 	// then accept a choice only if it belongs to the currently offered candidates.
@@ -324,8 +326,11 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 		return nil, &callError{Code: codeExhausted, Message: "Too many requests are running. Retry in a moment.", RetryAfter: 2}
 	}
 	defer leave()
-	ctx, cancel := withBudget(ctx, c)
-	defer cancel()
+	if budgetFrom(ctx) == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = withBudget(ctx, c)
+		defer cancel()
+	}
 	env, err := t.run(ctx, s, a)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
