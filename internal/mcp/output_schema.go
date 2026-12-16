@@ -13,7 +13,9 @@ func outputSchema(name string) map[string]any {
 	schema["properties"] = properties
 	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
 	integer := func(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
-	obj := func(props map[string]any) map[string]any { return map[string]any{"type": "object", "properties": props} }
+	obj := func(props map[string]any) map[string]any {
+		return map[string]any{"type": "object", "properties": props}
+	}
 	list := func(props map[string]any) map[string]any { return map[string]any{"type": "array", "items": obj(props)} }
 	switch name {
 	case "beacon_get_node":
@@ -56,8 +58,8 @@ func outputSchema(name string) map[string]any {
 		})
 	case "beacon_get_stats_series":
 		properties["data"] = obj(map[string]any{
-			"since":    str("Effective UTC window start"),
-			"until":    str("Effective UTC exclusive window end"),
+			"since": str("Effective UTC window start"),
+			"until": str("Effective UTC exclusive window end"),
 			"coverage": obj(map[string]any{
 				"completeHours": integer("Hours contributing values"),
 				"partialHours":  integer("Incomplete rollups"),

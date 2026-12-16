@@ -145,15 +145,15 @@ func TestNodeAreaSearchSeparatesHearingAndLocation(t *testing.T) {
 	f.json("/iatas", `[{"iata":"YOW","lat":45.3,"lon":-75.6}]`)
 	f.json("/iatas/YOW/border", `{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[-76,45],[-75,45],[-75,46],[-76,46],[-76,45]]]}}`)
 	f.routes["/nodes"] = func(r *http.Request) (int, string) {
-		outside := `{"id":"`+nodeA+`","name":"heard outside","lat":44,"lng":-75.5,"iatas":[{"iata":"YOW","lastHeard":1767225600000}]}`
-		inside := `{"id":"`+nodeB+`","name":"inside","lat":45.5,"lng":-75.5,"iatas":[{"iata":"YUL","lastHeard":1767225600000}]}`
+		outside := `{"id":"` + nodeA + `","name":"heard outside","lat":44,"lng":-75.5,"iatas":[{"iata":"YOW","lastHeard":1767225600000}]}`
+		inside := `{"id":"` + nodeB + `","name":"inside","lat":45.5,"lng":-75.5,"iatas":[{"iata":"YUL","lastHeard":1767225600000}]}`
 		if r.URL.Query().Get("iatas") == "YOW" {
-			return 200, `{"items":[`+outside+`],"hasMore":false}`
+			return 200, `{"items":[` + outside + `],"hasMore":false}`
 		}
 		if r.URL.Query().Has("iatas") {
 			t.Errorf("physical search must not apply historical hearing prefilter: %v", r.URL.Query())
 		}
-		return 200, `{"items":[`+outside+`,`+inside+`,{"id":"unknown"}],"hasMore":false}`
+		return 200, `{"items":[` + outside + `,` + inside + `,{"id":"unknown"}],"hasMore":false}`
 	}
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, _ := call(t, cs, "beacon_search_nodes", map[string]any{"iata": "YOW"})
@@ -278,7 +278,7 @@ func TestScopeSpellingAndObserverFacetsRemainExplicit(t *testing.T) {
 		if r.URL.Query().Get("type") != "" {
 			return 200, `{"items":[],"hasMore":false}`
 		}
-		return 200, `{"items":[{"id":"`+nodeA+`","observerType":"future-client"}],"hasMore":true,"nextPageCursor":"more"}`
+		return 200, `{"items":[{"id":"` + nodeA + `","observerType":"future-client"}],"hasMore":true,"nextPageCursor":"more"}`
 	}
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, _ := call(t, cs, "beacon_search_packets", map[string]any{"scope": "#EUROPE"})

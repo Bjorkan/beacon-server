@@ -143,28 +143,27 @@ func (t *tool) inputSchema() map[string]any {
 // envelopeSchema is the output schema every tool shares. It is kept small because clients send every
 // tool definition with each model request; the fields are described once, in the server instructions.
 var envelopeSchema = map[string]any{
-	"type":       "object",
+	"type": "object",
 	"properties": map[string]any{
 		"status":  map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}},
 		"summary": map[string]any{"type": "string"},
 		"reason":  map[string]any{"type": "string"},
 		"scope":   map[string]any{"type": "object"},
 		"data":    map[string]any{},
-		"page":    map[string]any{"type": "object", "properties": map[string]any{
+		"page": map[string]any{"type": "object", "properties": map[string]any{
 			"hasMore":       map[string]any{"type": "boolean"},
 			"nextCursor":    map[string]any{"type": "string"},
 			"truncated":     map[string]any{"type": "boolean"},
 			"returnedCount": map[string]any{"type": "integer"},
 			"totalCount":    map[string]any{"type": "integer"},
-
 		}, "required": []string{"hasMore"}},
 		"candidates": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
 		"links": map[string]any{"type": "object", "properties": map[string]any{
 			"web":      map[string]any{"type": "string", "description": "Beacon web UI URL"},
 			"resource": map[string]any{"type": "string", "description": "MCP resource URI; read with resources/read"},
 		}},
-		"notes":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"error":      map[string]any{"type": "object", "properties": map[string]any{
+		"notes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"error": map[string]any{"type": "object", "properties": map[string]any{
 			"code":              map[string]any{"type": "string"},
 			"reason":            map[string]any{"type": "string"},
 			"message":           map[string]any{"type": "string"},
