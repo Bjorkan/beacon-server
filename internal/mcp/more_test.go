@@ -434,3 +434,13 @@ func TestRepeaterReach(t *testing.T) {
 		t.Error("accepted 64 hops")
 	}
 }
+
+func TestPacketPrefixIncompleteCandidatePage(t *testing.T) {
+	f := newFakeReads()
+	f.json("/packets", `{"items":[{"packetHash":"aabb000000000000"}],"hasMore":true,"nextCursor":1}`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	env, res := call(t, cs, "beacon_get_packet", map[string]any{"hash": "aabb"})
+	if res.IsError || env.Status != "ambiguous" || env.Page == nil || !env.Page.Truncated || len(env.Candidates) != 1 {
+		t.Fatalf("incomplete packet candidates: %+v", env)
+	}
+}

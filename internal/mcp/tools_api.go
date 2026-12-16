@@ -56,7 +56,7 @@ func apiTools() []*tool {
 	// call_operation takes a free-form object, so it declares its own schema.
 	call := &tool{
 		name: "beacon_call_operation", title: "Call an API operation",
-		desc: "Run one public read operation by ID with its documented parameters, and get the raw response (epoch-millisecond times, no trimming). Prefer the specific tools; use this only when none fits. See beacon_list_operations for IDs and parameters. Lists are capped at 50 rows.",
+		desc: "Run one public read operation by ID with its documented parameters, and get a sanitized REST representation (epoch-millisecond times; long strings and control characters are trimmed). Prefer the specific tools; use this only when none fits. See beacon_list_operations for IDs and parameters. Lists are capped at 50 rows.",
 		args: []arg{
 			{name: "operation", kind: "string", required: true, desc: "Operation ID from beacon_list_operations, e.g. nodes.neighbors."},
 			{name: "parameters", kind: "object", desc: "The operation's path and query parameters by name."},

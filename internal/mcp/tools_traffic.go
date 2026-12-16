@@ -107,13 +107,19 @@ func trafficTools() []*tool {
 						return nil, ferr
 					}
 					var page struct {
-						Items []map[string]any `json:"items"`
+						Items   []map[string]any `json:"items"`
+						HasMore bool             `json:"hasMore"`
 					}
-					_ = json.Unmarshal(found, &page)
-					switch len(page.Items) {
-					case 0:
+					if err := json.Unmarshal(found, &page); err != nil {
+						return nil, &callError{Code: codeInternal, Message: "Packet search returned invalid data."}
+					}
+					if page.HasMore && len(page.Items) == 0 {
+						return nil, &callError{Code: codeInternal, Message: "Packet search returned no candidates despite reporting more results."}
+					}
+					switch {
+					case len(page.Items) == 0:
 						return &envelope{Status: "not_found", Summary: "No packet has a hash starting with " + quote(hash) + "."}, nil
-					case 1:
+					case len(page.Items) == 1 && !page.HasMore:
 						full, _ := page.Items[0]["packetHash"].(string)
 						if !hexSpec.MatchString(full) {
 							return nil, err
@@ -128,8 +134,14 @@ func trafficTools() []*tool {
 							}
 							candidates = append(candidates, keep(item, "packetHash", "payloadTypeName", "lastHeardAt", "observationCount"))
 						}
-						return &envelope{Status: "ambiguous", Candidates: candidates,
-							Summary: "Several packets start with " + quote(hash) + ". Call again with one full packetHash."}, nil
+						env := &envelope{Status: "ambiguous", Candidates: candidates,
+							Summary: "Several packets start with " + quote(hash) + ". Call again with one full packetHash."}
+						if page.HasMore || len(page.Items) > maxCandidates {
+							n := len(candidates)
+							env.Page = &pageInfo{Truncated: true, ReturnedCount: &n}
+							env.Notes = append(env.Notes, "Candidate list is incomplete; narrow the hash prefix.")
+						}
+						return env, nil
 					}
 				}
 				if err != nil {

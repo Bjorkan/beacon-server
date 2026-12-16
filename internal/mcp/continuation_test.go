@@ -114,3 +114,12 @@ func TestEntityContinuationPinsResolvedUUID(t *testing.T) {
 		t.Fatalf("continuation re-resolved entity: %+v", env)
 	}
 }
+
+func TestInvalidProjectionDoesNotReadREST(t *testing.T) {
+	f := newFakeReads()
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	env, res := call(t, cs, "beacon_search_nodes", map[string]any{"fields": "id,,name"})
+	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument || f.count() != 0 {
+		t.Fatalf("invalid projection: %+v, reads=%d", env, f.count())
+	}
+}

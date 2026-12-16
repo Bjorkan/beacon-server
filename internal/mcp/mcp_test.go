@@ -801,3 +801,16 @@ func TestSignedChoiceUsesPresentedIDsAndOriginalArguments(t *testing.T) {
 		t.Fatal("decline accepted an invalid receipt")
 	}
 }
+
+func TestUnknownAreaOverviewResourceIsNotFound(t *testing.T) {
+	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"}]`)
+	f.json("/stats/overview", `{"windowHours":24}`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	if _, err := cs.ReadResource(context.Background(), &sdk.ReadResourceParams{URI: "beacon://iatas/XXX/overview"}); err == nil {
+		t.Fatal("unknown area resource unexpectedly succeeded")
+	}
+	if f.count() != 1 || f.last(t).URL.Path != "/api/v1/iatas" {
+		t.Fatalf("unknown area reached overview: %v", f.last(t).URL)
+	}
+}

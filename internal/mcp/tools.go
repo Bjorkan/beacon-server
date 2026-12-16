@@ -334,6 +334,9 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 	if err != nil {
 		return nil, err
 	}
+	if _, err := projectionFields(a); err != nil {
+		return nil, err
+	}
 	continuation, err := prepareContinuation(t, a, time.Now())
 	if err != nil {
 		return nil, err
@@ -754,16 +757,28 @@ func (s *service) applyChoice(t *tool, req *sdk.CallToolRequest) (json.RawMessag
 
 // projectRows is deliberately limited to list identity fields, not path or
 // evidence results. Callers must explicitly ask to omit data.
-func projectRows(env *envelope, a args) error {
-	if spec := a.str("fields"); spec != "" {
-		keys := map[string]bool{"id": true, "name": true, "displayName": true, "nodeTypeName": true}
-		for _, k := range strings.Split(spec, ",") {
-			k = strings.TrimSpace(k)
-			if !fieldName.MatchString(k) {
-				return errInvalid("fields must contain comma-separated field names.")
-			}
-			keys[k] = true
+func projectionFields(a args) (map[string]bool, error) {
+	spec := a.str("fields")
+	if spec == "" {
+		return nil, nil
+	}
+	keys := map[string]bool{"id": true, "name": true, "displayName": true, "nodeTypeName": true}
+	for _, k := range strings.Split(spec, ",") {
+		k = strings.TrimSpace(k)
+		if !fieldName.MatchString(k) {
+			return nil, errInvalid("fields must contain comma-separated field names.")
 		}
+		keys[k] = true
+	}
+	return keys, nil
+}
+
+func projectRows(env *envelope, a args) error {
+	keys, err := projectionFields(a)
+	if err != nil {
+		return err
+	}
+	if keys != nil {
 		if rows, ok := env.Data.([]any); ok {
 			for i, v := range rows {
 				row, ok := v.(map[string]any)
