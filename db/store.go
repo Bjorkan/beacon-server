@@ -24,7 +24,6 @@ import (
 // Store wraps the sqlc-generated Queries and implements both ingest.DB and api.Reader.
 type Store struct {
 	q                   sqlc.Querier
-	dbtx                sqlc.DBTX       // retained for short read-only replay transactions
 	pool                *pgxpool.Pool   // dedicated connections (rollups, reconfirm, catalog reads); nil for the API store and mocks
 	clockDriftThreshold time.Duration   // see api.Node.ClockOutOfSync
 	staleThreshold      time.Duration   // see api.NodeSummary.Stale
@@ -59,7 +58,7 @@ func (s *Store) SetPollingEnabled(on bool) { s.pollingOff.Store(!on) }
 // staleThreshold is how long since last_seen before a node's Stale is reported true; see
 // internal/config.ResolvedConfig.NodeStaleThreshold.
 func New(dbtx sqlc.DBTX, pool *pgxpool.Pool, clockDriftThreshold, staleThreshold time.Duration, opts ...Option) *Store {
-	s := &Store{q: sqlc.New(dbtx), dbtx: dbtx, pool: pool, clockDriftThreshold: clockDriftThreshold, staleThreshold: staleThreshold}
+	s := &Store{q: sqlc.New(dbtx), pool: pool, clockDriftThreshold: clockDriftThreshold, staleThreshold: staleThreshold}
 	for _, o := range opts {
 		o(s)
 	}

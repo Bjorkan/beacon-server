@@ -50,19 +50,18 @@ func TestScopeBreakdownSortsBeforeLimit(t *testing.T) {
 	}
 }
 
-func TestPacketBackfillAdvancesOnlyDeliveredObservationIDs(t *testing.T) {
+func TestPacketBackfillDoesNotInventCheckpoint(t *testing.T) {
 	f := newFakeReads()
-	f.watermarks["/packets/backfill"] = 15
 	f.routes["/packets/backfill"] = func(r *http.Request) (int, string) {
 		q := r.URL.Query()
 		if q.Get("limit") != "3" || q.Get("afterObservationId") != "10" {
 			t.Errorf("backfill query: %v", q)
 		}
-		return 200, `[{"packetHash":"a","observationId":11},{"packetHash":"a","observationId":14},{"packetHash":"b","observationId":15}]`
+		return 200, `[{"packetHash":"a"},{"packetHash":"a"},{"packetHash":"b"}]`
 	}
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, _ := call(t, cs, "beacon_search_packets", map[string]any{"afterObservationId": 10, "limit": 2})
-	if env.Status != "ok" || env.Page == nil || env.Page.HasMore || !env.Page.Truncated || env.Page.NextCursor != "" || count(env.Data) != 2 || env.Scope["continuationAvailable"] != true || env.Scope["additionalRowsExist"] != true || env.Scope["nextAfterObservationId"] != float64(14) {
+	if env.Status != "ok" || env.Page == nil || env.Page.HasMore || !env.Page.Truncated || env.Page.NextCursor != "" || count(env.Data) != 2 || env.Scope["continuationAvailable"] != false || env.Scope["additionalRowsExist"] != true {
 		t.Fatalf("backfill page: %+v", env)
 	}
 	for _, v := range env.Data.([]any) {
@@ -186,8 +185,8 @@ func TestAreaLocalSortRefusesIncompleteCandidateSet(t *testing.T) {
 }
 
 func TestBackfillEmptyDoesNotInventCheckpoint(t *testing.T) {
-	env, err := backfillResult(json.RawMessage(`[]`), args{"afterObservationId": 0}, map[string]any{}, 0)
-	if err != nil || env.Page == nil || env.Page.HasMore || env.Page.Truncated || env.Page.NextCursor != "" || env.Scope["continuationAvailable"] != true || env.Scope["additionalRowsExist"] != false || env.Scope["nextAfterObservationId"] != int64(0) {
+	env, err := backfillResult(json.RawMessage(`[]`), args{"afterObservationId": 0}, map[string]any{})
+	if err != nil || env.Page == nil || env.Page.HasMore || env.Page.Truncated || env.Page.NextCursor != "" || env.Scope["continuationAvailable"] != false || env.Scope["additionalRowsExist"] != false {
 		t.Fatalf("empty backfill: %+v, %v", env, err)
 	}
 }
@@ -319,28 +318,29 @@ func TestNoHubDoesNotAdvertiseSubscriptions(t *testing.T) {
 
 // The MCP facade must work against the original shared API, including its
 // lack of an upper payload-breakdown bound and observation checkpoints.
-func TestOverviewUsesOneConsistentSnapshot(t *testing.T) {
+func TestOverviewUsesOnlySupportedRESTWindow(t *testing.T) {
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"JKG"}]`)
-	f.routes["/stats/overview"] = func(r *http.Request) (int, string) {
+	f.json("/stats/overview", `{"since":1767225600000,"until":1767312000000,"windowHours":23,"totalPackets":4,"totalObservations":10}`)
+	f.json("/stats/node-types", `[]`)
+	f.routes["/stats/payload-breakdown"] = func(r *http.Request) (int, string) {
 		q := r.URL.Query()
-		if q.Get("iatas") != "JKG" || q.Get("includeBreakdown") != "true" {
-			t.Errorf("unexpected overview query: %v", q)
+		if q.Get("iatas") != "JKG" || q.Get("since") != "1767225600000" || q.Has("until") {
+			t.Errorf("unexpected payload breakdown query: %v", q)
 		}
-		return 200, `{"since":1767225600000,"until":1767312000000,"windowHours":23,"totalPackets":4,"totalObservations":10,"breakdown":{"revision":17,"payloadTypes":[{"payloadType":4,"count":10}],"nodeTypes":[]}}`
+		return 200, `[{"payloadType":4,"count":8}]`
 	}
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	for _, detail := range []string{"concise", "detailed"} {
-		before := f.count()
 		env, _ := call(t, cs, "beacon_get_network_overview", map[string]any{"iata": "JKG", "detail": detail})
-		if env.Status != "ok" || f.count() != before+2 {
+		if env.Status != "ok" {
 			t.Fatalf("overview: %+v", env)
 		}
 		quality := env.Data.(map[string]any)["quality"].(map[string]any)
 		window := quality["payloadWindow"].(map[string]any)
-		if quality["sharedSnapshot"] != true || quality["windowAlignment"] != "same_complete_hours" ||
-			quality["payloadTotalMatchesOverview"] != true || quality["status"] != "partial" ||
-			window["until"] == nil || quality["snapshotRevision"] != float64(17) {
+		if quality["sharedSnapshot"] != false || quality["windowAlignment"] != "start_only" ||
+			quality["payloadTotalMatchesOverview"] != false || quality["status"] != "partial" ||
+			window["until"] != nil {
 			t.Fatalf("incorrect window/coverage claims: %+v", quality)
 		}
 	}
@@ -377,19 +377,6 @@ func TestDailyStatsRejectMalformedOrDuplicateHours(t *testing.T) {
 		}
 		if err := compactStatsSeries(&envelope{Data: sh.value}, args{"interval": "24h"}); err == nil {
 			t.Fatalf("accepted malformed series: %s", raw)
-		}
-	}
-}
-
-func TestPacketBackfillRejectsInvalidObservationIDs(t *testing.T) {
-	for _, raw := range []string{
-		`[{"packetHash":"a"}]`,
-		`[{"observationId":10}]`,
-		`[{"observationId":11},{"observationId":11}]`,
-		`[{"observationId":9007199254740992}]`,
-	} {
-		if _, err := backfillResult([]byte(raw), args{"afterObservationId": 10, "limit": 1}, map[string]any{}, 20); err == nil {
-			t.Errorf("accepted invalid backfill: %s", raw)
 		}
 	}
 }

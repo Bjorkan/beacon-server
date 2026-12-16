@@ -6065,7 +6065,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Opaque nextPageCursor from a previous response; keeps timestamp ties and wins over cursor when both are sent, including hashPrefix searches",
+                        "description": "Opaque nextPageCursor from a previous response; keeps millisecond ties and wins over cursor when both are sent. A region page served without nextPageCursor pages by cursor: there cursor wins, and a pageCursor sent alone pages by its millisecond. Ignored with hashPrefix, which pages by cursor",
                         "name": "pageCursor",
                         "in": "query"
                     },
@@ -7203,12 +7203,6 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by region slug, expands to member IATAs",
                         "name": "region",
-                        "in": "query"
-                    },
-                    {
-                        "type": "boolean",
-                        "description": "Include payload and node type breakdowns from the same database snapshot",
-                        "name": "includeBreakdown",
                         "in": "query"
                     }
                 ],
@@ -11733,10 +11727,6 @@ const docTemplate = `{
                 "observationCount": {
                     "type": "integer"
                 },
-                "observationId": {
-                    "description": "observation row ID, only in backfill",
-                    "type": "integer"
-                },
                 "packetHash": {
                     "description": "hex-encoded",
                     "type": "string"
@@ -12691,9 +12681,6 @@ const docTemplate = `{
                 "activeObservers": {
                     "type": "integer"
                 },
-                "breakdown": {
-                    "$ref": "#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.StatsOverviewBreakdown"
-                },
                 "since": {
                     "description": "epoch ms, start of the window",
                     "type": "integer"
@@ -12711,26 +12698,6 @@ const docTemplate = `{
                 },
                 "windowHours": {
                     "description": "complete rolled hours the totals cover, at most 24",
-                    "type": "integer"
-                }
-            }
-        },
-        "github_com_MeshCore-Beacon_beacon-server_internal_api.StatsOverviewBreakdown": {
-            "type": "object",
-            "properties": {
-                "nodeTypes": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.NodeTypeCount"
-                    }
-                },
-                "payloadTypes": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.PayloadBreakdownItem"
-                    }
-                },
-                "revision": {
                     "type": "integer"
                 }
             }

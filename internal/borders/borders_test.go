@@ -139,25 +139,3 @@ func TestLiveSwap(t *testing.T) {
 		t.Fatal("stored classifier not used", got)
 	}
 }
-
-func TestOutsideClassifiesAnyRoleIndependently(t *testing.T) {
-	local, err := New([]orb.Polygon{{{{10, 10}, {20, 10}, {20, 20}, {10, 20}, {10, 10}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		lat, lng float64
-		outside  bool
-	}{{15, 15, false}, {25, 25, true}, {10, 10, false}} {
-		got := local.Outside(&tc.lat, &tc.lng)
-		if got == nil || *got != tc.outside {
-			t.Fatalf("outside(%v,%v): %v", tc.lat, tc.lng, got)
-		}
-		if local.PossiblyForeign(1, &tc.lat, &tc.lng) != nil {
-			t.Fatal("companion was classified as possibly foreign by repeater-only API")
-		}
-	}
-	if local.Outside(nil, new(15.0)) != nil || local.Outside(new(math.NaN()), new(15.0)) != nil {
-		t.Fatal("invalid position classified")
-	}
-}

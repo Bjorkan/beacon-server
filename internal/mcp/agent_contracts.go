@@ -147,9 +147,38 @@ func (s *service) validateAreaSides(ctx context.Context, a, b string, position b
 	return s.validateAreaCodes(ctx, a+","+b, position)
 }
 
-// backfillResult shares the settled-prefix checks with message replay.
-func backfillResult(raw json.RawMessage, a args, scope map[string]any, watermark int64) (*envelope, error) {
-	return replayResult(raw, a, scope, watermark, "afterObservationId", "observationId", "nextAfterObservationId", "observation")
+// backfillResult preserves the existing REST observation rows without
+// pretending they carry observation IDs. The upstream endpoint does not expose
+// the row ID, so a client cannot advance a reliable checkpoint from this list.
+func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelope, error) {
+	sh, err := shape(raw, a.detailed())
+	if err != nil {
+		return nil, err
+	}
+	rows, ok := sh.value.([]any)
+	if !ok {
+		return nil, &callError{Code: codeInternal, Message: "Backfill returned an unexpected result."}
+	}
+	more := len(rows) > a.limit()
+	if more {
+		rows = rows[:a.limit()]
+	}
+	n := len(rows)
+	scope["continuationAvailable"] = false
+	scope["additionalRowsExist"] = more
+	scope["mode"] = "single_batch_observation_backfill"
+	scope["requestedLimit"] = a.limit()
+	scope["effectiveUpstreamLimit"] = a.limit() + 1
+	env := &envelope{
+		Data: rows, Scope: scope,
+		Page:    &pageInfo{Truncated: more, ReturnedCount: &n},
+		Summary: fmt.Sprintf("%d observation row(s) in one non-pageable batch; packet hashes may repeat.", n),
+		Notes:   []string{"The existing REST backfill response does not expose observation IDs. No next checkpoint can be inferred from packet hashes or timestamps. hasMore indicates a usable continuation; truncated and additionalRowsExist indicate omitted rows. Use an externally obtained observation ID for another backfill call."},
+	}
+	if sh.userText {
+		env.Notes = append(env.Notes, untrustedNote)
+	}
+	return env, nil
 }
 
 func addSeriesCoverage(env *envelope) {

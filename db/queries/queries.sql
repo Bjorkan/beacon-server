@@ -1077,7 +1077,7 @@ LEFT JOIN LATERAL (
   SELECT observer_id, iata, path_length_byte, hash_size, hop_count, path_bytes
   FROM packet_observations
   WHERE packet_hash = p.packet_hash
-  ORDER BY heard_at DESC, id DESC
+  ORDER BY heard_at DESC
   LIMIT 1
 ) po ON true
 LEFT JOIN observers o ON o.id = po.observer_id
@@ -1087,12 +1087,12 @@ WHERE
   AND (COALESCE(cardinality(@route_types::smallint[]), 0) = 0 OR p.route_type = ANY(@route_types::smallint[]))
   AND (@since_ts::timestamptz IS NULL OR p.first_heard_at >= @since_ts)
   AND (@until_ts::timestamptz IS NULL OR p.first_heard_at <= @until_ts)
-  AND (@cursor_ts::timestamptz IS NULL OR (p.last_heard_at, p.packet_hash) < (@cursor_ts, COALESCE(@cursor_hash::bytea, ''::bytea)))
+  AND (@cursor_ts::timestamptz IS NULL OR p.last_heard_at < @cursor_ts)
   AND (COALESCE(cardinality(@scope_names::text[]), 0) = 0 OR ts.name = ANY(@scope_names::text[]))
   AND (COALESCE(cardinality(@iatas::bpchar[]), 0) = 0 OR EXISTS (
     SELECT 1 FROM packet_observations pi
     WHERE pi.packet_hash = p.packet_hash AND pi.iata = ANY(@iatas::bpchar[])))
-ORDER BY p.last_heard_at DESC, p.packet_hash DESC
+ORDER BY p.last_heard_at DESC
 LIMIT @page_limit;
 
 -- name: ListPacketsAfterID :many
@@ -1126,8 +1126,7 @@ SELECT
   po.path_bytes AS latest_observer_path_bytes,
   p.raw_payload,
   p.origin_pubkey,
-  ts.name AS scope_name,
-  po.id AS observation_id
+  ts.name AS scope_name
 FROM packets p
 JOIN packet_observations po ON po.packet_hash = p.packet_hash
 LEFT JOIN observers o ON o.id = po.observer_id
@@ -1925,15 +1924,15 @@ LIMIT $6;
 -- name: ListMessagesAfterID :many
 -- Returns messages after the given message ID, ordered oldest first.
 -- Used for WS reconnect backfill.
-SELECT cm.*, encode(cm.packet_hash, 'hex') as packet_hash_hex, c.channel_hash, ts.name AS scope_name, p.transport_codes_present,
+SELECT DISTINCT ON (cm.id) cm.*, encode(cm.packet_hash, 'hex') as packet_hash_hex, c.channel_hash, ts.name AS scope_name, p.transport_codes_present,
 p.observation_count AS observation_count
 FROM channel_messages cm
 JOIN channels c ON c.id = cm.channel_id
+JOIN packet_observations po ON po.packet_hash = cm.packet_hash
 JOIN packets p ON p.packet_hash = cm.packet_hash
 LEFT JOIN transport_scopes ts ON ts.id = p.scope_id
 WHERE cm.id > $1
-  AND (COALESCE(cardinality($2::bpchar[]), 0) = 0 OR EXISTS (
-    SELECT 1 FROM packet_observations po WHERE po.packet_hash = cm.packet_hash AND po.iata = ANY($2::bpchar[])))
+  AND (COALESCE(cardinality($2::bpchar[]), 0) = 0 OR po.iata = ANY($2::bpchar[]))
   AND ($3::text = '' OR ts.name = $3::text)
 ORDER BY cm.id ASC
 LIMIT $4;

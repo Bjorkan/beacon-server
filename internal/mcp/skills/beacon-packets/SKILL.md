@@ -17,7 +17,3 @@ description: Find MeshCore packets and explain one packet's type, timing, and wh
 - `brokers` are the MQTT servers the reports arrived through. They are not radio hops.
 
 Hop hashes are short prefixes. Several nodes can share one, so a resolved hop is a best match.
-
-## Observation backfill
-
-Use `afterObservationId: 0` for retained history or a previous `scope.nextAfterObservationId`. Reuse filters. Rows have observationId; hashes may repeat. The checkpoint follows allocated IDs, not commit order; deduplicate by observationId and do not assume lossless replay during concurrent writes.

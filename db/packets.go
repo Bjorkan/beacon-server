@@ -216,19 +216,8 @@ func (s *Store) packetSummaries(ctx context.Context, rows []packetRow) []api.Pac
 
 // SearchPacketsByHashPrefix lists packets whose hash is in [lo, hi); nil hi is unbounded.
 func (s *Store) SearchPacketsByHashPrefix(ctx context.Context, lo, hi []byte, payloadTypes, routeTypes []int16, iatas []string, scopes []string, since, until time.Time, cursor int64, limit int32) (api.Page[api.PacketSummary], error) {
-	page, err := s.SearchPacketsByHashPrefixPage(ctx, lo, hi, payloadTypes, routeTypes, iatas, scopes, since, until, cursor, nil, limit)
-	return page.Page, err
-}
-
-// SearchPacketsByHashPrefixPage keeps exact timestamp/hash ties while retaining
-// the legacy numeric cursor for callers that cannot use an opaque key.
-func (s *Store) SearchPacketsByHashPrefixPage(ctx context.Context, lo, hi []byte, payloadTypes, routeTypes []int16, iatas []string, scopes []string, since, until time.Time, cursor int64, pageCursor *api.PacketCursor, limit int32) (api.PacketPage, error) {
 	var cursorTS pgtype.Timestamptz
-	var cursorHash []byte
-	if pageCursor != nil {
-		cursorTS = pgtype.Timestamptz{Time: pageCursor.At, Valid: true}
-		cursorHash = pageCursor.Hash
-	} else if cursor > 0 {
+	if cursor > 0 {
 		cursorTS = pgtype.Timestamptz{Time: time.UnixMilli(cursor), Valid: true}
 	}
 	var sinceTS pgtype.Timestamptz
@@ -251,13 +240,12 @@ func (s *Store) SearchPacketsByHashPrefixPage(ctx context.Context, lo, hi []byte
 		SinceTs:      sinceTS,
 		UntilTs:      untilTS,
 		CursorTs:     cursorTS,
-		CursorHash:   cursorHash,
 		ScopeNames:   scopes,
 		Iatas:        iatas,
 		PageLimit:    limit + 1,
 	})
 	if err != nil {
-		return api.PacketPage{}, err
+		return api.Page[api.PacketSummary]{}, err
 	}
 	hasMore := len(rows) > int(limit)
 	if hasMore {
@@ -296,15 +284,16 @@ func (s *Store) SearchPacketsByHashPrefixPage(ctx context.Context, lo, hi []byte
 		lookups = append(lookups, lookup)
 	}
 	s.fillLatestEndpoints(ctx, items, lookups)
-	page := api.PacketPage{Page: api.Page[api.PacketSummary]{Items: items, HasMore: hasMore}}
-	if hasMore && len(rows) > 0 {
-		last := rows[len(rows)-1]
-		ms := last.LastHeardAt.Time.UnixMilli()
-		next := (api.PacketCursor{At: last.LastHeardAt.Time, Hash: last.PacketHash}).String()
-		page.NextCursor = &ms
-		page.NextPageCursor = &next
+	var nextCursor *int64
+	if hasMore && len(items) > 0 {
+		last := items[len(items)-1].LastHeardAt
+		nextCursor = &last
 	}
-	return page, nil
+	return api.Page[api.PacketSummary]{
+		Items:      items,
+		NextCursor: nextCursor,
+		HasMore:    hasMore,
+	}, nil
 }
 
 func (s *Store) ListPacketsAfterID(ctx context.Context, afterObservationID int64, payloadType, routeType int16, iatas []string, scope string, limit int32) ([]api.PacketSummary, error) {
@@ -333,7 +322,6 @@ func (s *Store) ListPacketsAfterID(ctx context.Context, afterObservationID int64
 			FirstHeardAt:     v.FirstHeardAt.Time.UnixMilli(),
 			LastHeardAt:      v.LastHeardAt.Time.UnixMilli(),
 			ObservationCount: int32(v.ObservationCount),
-			ObservationID:    &v.ObservationID,
 		}
 		if v.Summary != "" {
 			item.Summary = &v.Summary

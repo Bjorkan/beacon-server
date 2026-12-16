@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/MeshCore-Beacon/beacon-server/internal/borders"
+	"github.com/meshcore-go/meshcore-go"
 	"github.com/paulmach/orb"
 	"github.com/paulmach/orb/geojson"
 )
@@ -204,7 +205,9 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 			row["lastHeardInArea"] = nil
 		}
 		if mode == "located_in" {
-			foreign := local.Outside(numberPointer(row["lat"]), numberPointer(row["lng"]))
+			// Use the existing repeater classifier purely as a geometry predicate.
+			// The node role is deliberately not used to determine physical membership.
+			foreign := local.PossiblyForeign(int16(meshcore.AdvertTypeRepeater), numberPointer(row["lat"]), numberPointer(row["lng"]))
 			if foreign == nil {
 				unknown++
 				continue

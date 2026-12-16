@@ -31,21 +31,13 @@ type RadioPreset struct {
 // StatsOverview is the top-level network summary for the overview endpoint.
 // Covers the last 24 hours that can have been rolled; hours still missing contribute nothing.
 type StatsOverview struct {
-	TotalPackets      int64                   `json:"totalPackets"` // distinct per hour (see StatsSeriesValues)
-	TotalObservations int64                   `json:"totalObservations"`
-	ActiveObservers   int64                   `json:"activeObservers"`
-	ActiveIATAs       int64                   `json:"activeIatas"`
-	WindowHours       int                     `json:"windowHours"` // complete rolled hours the totals cover, at most 24
-	Since             int64                   `json:"since"`       // epoch ms, start of the window
-	Until             int64                   `json:"until"`       // epoch ms, exclusive end of the window
-	Breakdown         *StatsOverviewBreakdown `json:"breakdown,omitempty"`
-}
-
-// StatsOverviewBreakdown is included on request and shares the overview's database snapshot.
-type StatsOverviewBreakdown struct {
-	Revision     int64                  `json:"revision"`
-	PayloadTypes []PayloadBreakdownItem `json:"payloadTypes"`
-	NodeTypes    []NodeTypeCount        `json:"nodeTypes"`
+	TotalPackets      int64 `json:"totalPackets"` // distinct per hour (see StatsSeriesValues)
+	TotalObservations int64 `json:"totalObservations"`
+	ActiveObservers   int64 `json:"activeObservers"`
+	ActiveIATAs       int64 `json:"activeIatas"`
+	WindowHours       int   `json:"windowHours"` // complete rolled hours the totals cover, at most 24
+	Since             int64 `json:"since"`       // epoch ms, start of the window
+	Until             int64 `json:"until"`       // epoch ms, exclusive end of the window
 }
 
 // StatsSeries is hourly network activity read from the analytics rollups. Only complete

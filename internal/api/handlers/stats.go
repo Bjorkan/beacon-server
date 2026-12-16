@@ -4,7 +4,6 @@
 package handlers
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -77,7 +76,6 @@ func StatsRouter(reader api.Reader, opts StatsOptions) http.Handler {
 //	@Param		iatas		query	string	false	"Comma-separated IATA codes"
 //	@Param		regionId	query	int		false	"Filter by region ID, expands to member IATAs"
 //	@Param		region		query	string	false	"Filter by region slug, expands to member IATAs"
-//	@Param		includeBreakdown query bool false "Include payload and node type breakdowns from the same database snapshot"
 //	@Success	200		{object}	api.StatsOverview
 //	@Failure	500		{object}	handlers.APIError
 //	@Failure	503		{object}	handlers.APIError	"The read took too long: retry after Retry-After seconds"
@@ -96,24 +94,7 @@ func getStatsOverview(reader api.Reader) http.HandlerFunc {
 				iatas = []string{emptyRegionIATA} // an empty region matches nothing, not everything
 			}
 		}
-		var overview *api.StatsOverview
-		var err error
-		switch r.URL.Query().Get("includeBreakdown") {
-		case "", "false":
-			overview, err = reader.GetStatsOverview(r.Context(), iatas)
-		case "true":
-			snapshot, ok := reader.(interface {
-				GetStatsOverviewSnapshot(context.Context, []string) (*api.StatsOverview, error)
-			})
-			if !ok {
-				respondError(w, http.StatusServiceUnavailable, "snapshot overview unavailable")
-				return
-			}
-			overview, err = snapshot.GetStatsOverviewSnapshot(r.Context(), iatas)
-		default:
-			respondError(w, http.StatusBadRequest, "includeBreakdown must be true or false")
-			return
-		}
+		overview, err := reader.GetStatsOverview(r.Context(), iatas)
 		if err != nil {
 			respondReaderError(w, err, "internal server error")
 			return

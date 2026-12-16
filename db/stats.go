@@ -59,41 +59,6 @@ func (s *Store) GetStatsOverview(ctx context.Context, iatas []string) (*api.Stat
 	}, nil
 }
 
-// GetStatsOverviewSnapshot returns all overview components from a single SQL
-// statement, so a rollup commit cannot split the counts or their revision.
-func (s *Store) GetStatsOverviewSnapshot(ctx context.Context, iatas []string) (*api.StatsOverview, error) {
-	until := time.Now().UTC().Add(-rollupDelay).Truncate(time.Hour).Add(time.Hour)
-	return s.statsOverviewSnapshot(ctx, until.Add(-24*time.Hour), until, iatas)
-}
-
-func (s *Store) statsOverviewSnapshot(ctx context.Context, since, until time.Time, iatas []string) (*api.StatsOverview, error) {
-	row, err := s.q.GetStatsOverviewSnapshot(ctx, sqlc.GetStatsOverviewSnapshotParams{Since: ts(since), Until: ts(until), Iatas: iatas})
-	if err != nil {
-		return nil, err
-	}
-	breakdown := &api.StatsOverviewBreakdown{Revision: row.Revision}
-	if err := json.Unmarshal(row.PayloadTypes, &breakdown.PayloadTypes); err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(row.NodeTypes, &breakdown.NodeTypes); err != nil {
-		return nil, err
-	}
-	for i := range breakdown.PayloadTypes {
-		item := &breakdown.PayloadTypes[i]
-		item.PayloadTypeName = api.PayloadTypeName(item.PayloadType)
-	}
-	for i := range breakdown.NodeTypes {
-		item := &breakdown.NodeTypes[i]
-		item.NodeTypeName = api.NodeTypeName(item.NodeType)
-	}
-	return &api.StatsOverview{
-		TotalPackets: row.TotalPackets, TotalObservations: row.TotalObservations,
-		ActiveObservers: row.ActiveObservers, ActiveIATAs: row.ActiveIatas,
-		WindowHours: int(row.WindowHours), Since: since.UnixMilli(), Until: until.UnixMilli(),
-		Breakdown: breakdown,
-	}, nil
-}
-
 func (s *Store) GetStatsObservations(ctx context.Context, iatas []string, since time.Time) ([]api.ObservationPoint, error) {
 	rows, err := s.q.GetHourlyStats(ctx, sqlc.GetHourlyStatsParams{Iatas: iatas, Since: rollupSince(since, 7*24*time.Hour)})
 	if err != nil {

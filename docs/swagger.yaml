@@ -2632,9 +2632,6 @@ definitions:
         $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.PacketLatestObserver'
       observationCount:
         type: integer
-      observationId:
-        description: observation row ID, only in backfill
-        type: integer
       packetHash:
         description: hex-encoded
         type: string
@@ -3286,8 +3283,6 @@ definitions:
         type: integer
       activeObservers:
         type: integer
-      breakdown:
-        $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.StatsOverviewBreakdown'
       since:
         description: epoch ms, start of the window
         type: integer
@@ -3301,19 +3296,6 @@ definitions:
         type: integer
       windowHours:
         description: complete rolled hours the totals cover, at most 24
-        type: integer
-    type: object
-  github_com_MeshCore-Beacon_beacon-server_internal_api.StatsOverviewBreakdown:
-    properties:
-      nodeTypes:
-        items:
-          $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.NodeTypeCount'
-        type: array
-      payloadTypes:
-        items:
-          $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.PayloadBreakdownItem'
-        type: array
-      revision:
         type: integer
     type: object
   github_com_MeshCore-Beacon_beacon-server_internal_api.StatsSeries:
@@ -7996,8 +7978,11 @@ paths:
         in: query
         name: cursor
         type: integer
-      - description: Opaque nextPageCursor from a previous response; keeps timestamp
-          ties and wins over cursor when both are sent, including hashPrefix searches
+      - description: 'Opaque nextPageCursor from a previous response; keeps millisecond
+          ties and wins over cursor when both are sent. A region page served without
+          nextPageCursor pages by cursor: there cursor wins, and a pageCursor sent
+          alone pages by its millisecond. Ignored with hashPrefix, which pages by
+          cursor'
         in: query
         name: pageCursor
         type: string
@@ -8805,11 +8790,6 @@ paths:
         type: string
       produces:
       - application/json
-      - description: Include payload and node type breakdowns from the same database
-          snapshot
-        in: query
-        name: includeBreakdown
-        type: boolean
       responses:
         "200":
           description: OK

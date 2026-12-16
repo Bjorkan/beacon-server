@@ -61,19 +61,11 @@ func validPosition(lat, lng float64) bool {
 }
 
 // PossiblyForeign is nil when disabled, the role is not repeater, or position
-// is unknown/invalid. Repeater classification retains its original semantics.
+// is unknown/invalid.
+// All polygon boundaries, including hole edges, count as local; hole interiors
+// remain outside. Location is self-reported, so this is an indication only.
 func (local *Local) PossiblyForeign(role int16, lat, lng *float64) *bool {
-	if role != int16(meshcore.AdvertTypeRepeater) {
-		return nil
-	}
-	return local.Outside(lat, lng)
-}
-
-// Outside classifies any advertised position, independently of node role.
-// Nil means unknown/invalid or disabled. All polygon boundaries, including
-// hole edges, count as local; hole interiors remain outside.
-func (local *Local) Outside(lat, lng *float64) *bool {
-	if local == nil || lat == nil || lng == nil || !validPosition(*lat, *lng) {
+	if local == nil || role != int16(meshcore.AdvertTypeRepeater) || lat == nil || lng == nil || !validPosition(*lat, *lng) {
 		return nil
 	}
 	point := orb.Point{*lng, *lat}

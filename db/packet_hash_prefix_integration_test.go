@@ -93,21 +93,4 @@ VALUES (1, '\x6ddf62fbffffffff', '00000000-0000-0000-0000-000000000001', 'YOW', 
 	if got := hashes(search("6ddf62fb", "6ddf62fc", nil, *first.NextCursor, 1)); !slices.Equal(got, []string{"6ddf62fbffffffff"}) {
 		t.Errorf("second page: %v", got)
 	}
-	if _, err := tx.Exec(ctx, "UPDATE packets SET last_heard_at = '2026-01-01 00:00:00.123456+00' WHERE packet_hash >= decode('6ddf62fb','hex') AND packet_hash < decode('6ddf62fc','hex')"); err != nil {
-		t.Fatal(err)
-	}
-	lo, _ := hex.DecodeString("6ddf62fb")
-	hi, _ := hex.DecodeString("6ddf62fc")
-	exact, err := store.SearchPacketsByHashPrefixPage(ctx, lo, hi, nil, nil, nil, nil, time.Time{}, time.Time{}, 0, nil, 1)
-	if err != nil || !exact.HasMore || exact.NextPageCursor == nil || !slices.Equal(hashes(exact.Page), []string{"6ddf62fbffffffff"}) {
-		t.Fatalf("first exact page: %+v, %v", exact, err)
-	}
-	cursor, err := api.ParsePacketCursor(*exact.NextPageCursor)
-	if err != nil {
-		t.Fatal(err)
-	}
-	exact, err = store.SearchPacketsByHashPrefixPage(ctx, lo, hi, nil, nil, nil, nil, time.Time{}, time.Time{}, 0, cursor, 1)
-	if err != nil || exact.HasMore || !slices.Equal(hashes(exact.Page), []string{"6ddf62fb00000000"}) {
-		t.Fatalf("second exact page lost timestamp tie: %+v, %v", exact, err)
-	}
 }

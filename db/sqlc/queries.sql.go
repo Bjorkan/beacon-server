@@ -4684,15 +4684,15 @@ func (q *Queries) ListKnownRoutesGlobalHop(ctx context.Context, arg ListKnownRou
 }
 
 const listMessagesAfterID = `-- name: ListMessagesAfterID :many
-SELECT cm.id, cm.channel_id, cm.packet_hash, cm.sender_name, cm.sender_pubkey, cm.content, cm.sent_at, encode(cm.packet_hash, 'hex') as packet_hash_hex, c.channel_hash, ts.name AS scope_name, p.transport_codes_present,
+SELECT DISTINCT ON (cm.id) cm.id, cm.channel_id, cm.packet_hash, cm.sender_name, cm.sender_pubkey, cm.content, cm.sent_at, encode(cm.packet_hash, 'hex') as packet_hash_hex, c.channel_hash, ts.name AS scope_name, p.transport_codes_present,
 p.observation_count AS observation_count
 FROM channel_messages cm
 JOIN channels c ON c.id = cm.channel_id
+JOIN packet_observations po ON po.packet_hash = cm.packet_hash
 JOIN packets p ON p.packet_hash = cm.packet_hash
 LEFT JOIN transport_scopes ts ON ts.id = p.scope_id
 WHERE cm.id > $1
-  AND (COALESCE(cardinality($2::bpchar[]), 0) = 0 OR EXISTS (
-    SELECT 1 FROM packet_observations po WHERE po.packet_hash = cm.packet_hash AND po.iata = ANY($2::bpchar[])))
+  AND (COALESCE(cardinality($2::bpchar[]), 0) = 0 OR po.iata = ANY($2::bpchar[]))
   AND ($3::text = '' OR ts.name = $3::text)
 ORDER BY cm.id ASC
 LIMIT $4
@@ -5526,8 +5526,7 @@ SELECT
   po.path_bytes AS latest_observer_path_bytes,
   p.raw_payload,
   p.origin_pubkey,
-  ts.name AS scope_name,
-  po.id AS observation_id
+  ts.name AS scope_name
 FROM packets p
 JOIN packet_observations po ON po.packet_hash = p.packet_hash
 LEFT JOIN observers o ON o.id = po.observer_id
@@ -5568,7 +5567,6 @@ type ListPacketsAfterIDRow struct {
 	RawPayload                   []byte             `json:"raw_payload"`
 	OriginPubkey                 []byte             `json:"origin_pubkey"`
 	ScopeName                    *string            `json:"scope_name"`
-	ObservationID                int64              `json:"observation_id"`
 }
 
 // Returns packets with observations after the given observation ID, ordered oldest first.
@@ -5607,7 +5605,6 @@ func (q *Queries) ListPacketsAfterID(ctx context.Context, arg ListPacketsAfterID
 			&i.RawPayload,
 			&i.OriginPubkey,
 			&i.ScopeName,
-			&i.ObservationID,
 		); err != nil {
 			return nil, err
 		}
@@ -8259,7 +8256,7 @@ func (q *Queries) SearchKnownRoutesByNodes(ctx context.Context, arg SearchKnownR
 const searchPacketsByHashPrefix = `-- name: SearchPacketsByHashPrefix :many
 WITH hits AS MATERIALIZED (
   SELECT packet_hash FROM packets
-  WHERE packet_hash >= $10::bytea AND packet_hash < $11::bytea
+  WHERE packet_hash >= $9::bytea AND packet_hash < $10::bytea
 )
 SELECT
   p.packet_hash,
@@ -8298,7 +8295,7 @@ LEFT JOIN LATERAL (
   SELECT observer_id, iata, path_length_byte, hash_size, hop_count, path_bytes
   FROM packet_observations
   WHERE packet_hash = p.packet_hash
-  ORDER BY heard_at DESC, id DESC
+  ORDER BY heard_at DESC
   LIMIT 1
 ) po ON true
 LEFT JOIN observers o ON o.id = po.observer_id
@@ -8308,13 +8305,13 @@ WHERE
   AND (COALESCE(cardinality($2::smallint[]), 0) = 0 OR p.route_type = ANY($2::smallint[]))
   AND ($3::timestamptz IS NULL OR p.first_heard_at >= $3)
   AND ($4::timestamptz IS NULL OR p.first_heard_at <= $4)
-  AND ($5::timestamptz IS NULL OR (p.last_heard_at, p.packet_hash) < ($5, COALESCE($6::bytea, ''::bytea)))
-  AND (COALESCE(cardinality($7::text[]), 0) = 0 OR ts.name = ANY($7::text[]))
-  AND (COALESCE(cardinality($8::bpchar[]), 0) = 0 OR EXISTS (
+  AND ($5::timestamptz IS NULL OR p.last_heard_at < $5)
+  AND (COALESCE(cardinality($6::text[]), 0) = 0 OR ts.name = ANY($6::text[]))
+  AND (COALESCE(cardinality($7::bpchar[]), 0) = 0 OR EXISTS (
     SELECT 1 FROM packet_observations pi
-    WHERE pi.packet_hash = p.packet_hash AND pi.iata = ANY($8::bpchar[])))
-ORDER BY p.last_heard_at DESC, p.packet_hash DESC
-LIMIT $9
+    WHERE pi.packet_hash = p.packet_hash AND pi.iata = ANY($7::bpchar[])))
+ORDER BY p.last_heard_at DESC
+LIMIT $8
 `
 
 type SearchPacketsByHashPrefixParams struct {
@@ -8323,7 +8320,6 @@ type SearchPacketsByHashPrefixParams struct {
 	SinceTs      pgtype.Timestamptz `json:"since_ts"`
 	UntilTs      pgtype.Timestamptz `json:"until_ts"`
 	CursorTs     pgtype.Timestamptz `json:"cursor_ts"`
-	CursorHash   []byte             `json:"cursor_hash"`
 	ScopeNames   []string           `json:"scope_names"`
 	Iatas        []string           `json:"iatas"`
 	PageLimit    int32              `json:"page_limit"`
@@ -8363,7 +8359,6 @@ func (q *Queries) SearchPacketsByHashPrefix(ctx context.Context, arg SearchPacke
 		arg.SinceTs,
 		arg.UntilTs,
 		arg.CursorTs,
-		arg.CursorHash,
 		arg.ScopeNames,
 		arg.Iatas,
 		arg.PageLimit,
