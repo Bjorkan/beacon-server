@@ -45,9 +45,8 @@ type streams struct {
 	open      int
 	perClient map[string]int
 	client    *hub.Client
-	stop      chan struct{}
+	stop      context.CancelFunc
 	pending   map[string]struct{}
-	sending   atomic.Bool
 }
 
 func newStreams(s *service) *streams {
@@ -129,8 +128,9 @@ func (st *streams) start() {
 	}
 	c := st.s.hub.NewClient()
 	st.s.hub.AddScope(c, hubScopeID, hub.Scope{Events: events})
-	st.client, st.stop = c, make(chan struct{})
-	go st.run(c, st.stop)
+	ctx, cancel := context.WithCancel(context.Background())
+	st.client, st.stop = c, cancel
+	go st.run(c, ctx)
 }
 
 // halt leaves the hub. Callers hold st.mu.
@@ -138,7 +138,7 @@ func (st *streams) halt() {
 	if st.client == nil {
 		return
 	}
-	close(st.stop)
+	st.stop()
 	st.s.hub.Remove(st.client)
 	st.client, st.stop = nil, nil
 	st.pending = map[string]struct{}{}
@@ -147,7 +147,10 @@ func (st *streams) halt() {
 // run drains the hub client. It only notes which resources changed; a ticker sends one notice per
 // resource per debounce interval, so a chatty node cannot flood a stream. The hub drops events for
 // a slow client on its own, which is fine here: a notice is a hint to read again.
-func (st *streams) run(c *hub.Client, stop <-chan struct{}) {
+func (st *streams) run(c *hub.Client, ctx context.Context) {
+	// Sending belongs to this hub generation, not to the next set of clients.
+	var sending atomic.Bool
+	var dropped uint64
 	interval := st.s.cfg.Debounce
 	if interval <= 0 {
 		interval = 50 * time.Millisecond
@@ -156,7 +159,7 @@ func (st *streams) run(c *hub.Client, stop <-chan struct{}) {
 	defer tick.Stop()
 	for {
 		select {
-		case <-stop:
+		case <-ctx.Done():
 			return
 		case evt, ok := <-c.Send:
 			if !ok {
@@ -164,36 +167,61 @@ func (st *streams) run(c *hub.Client, stop <-chan struct{}) {
 			}
 			if uri := eventURI(evt); uri != "" {
 				st.mu.Lock()
-				if st.client == c && len(st.pending) < maxPendingURIs {
-					st.pending[uri] = struct{}{}
+				if st.client == c {
+					if _, exists := st.pending[uri]; !exists {
+						if len(st.pending) < maxPendingURIs {
+							st.pending[uri] = struct{}{}
+						} else {
+							dropped++
+						}
+					}
 				}
 				st.mu.Unlock()
 			}
-		case <-c.LaggedCH():
-			// Missed events are not replayed; clients re-read on their own schedule.
+		case lagged, ok := <-c.LaggedCH():
+			if !ok {
+				return
+			}
+			// Missed events are not replayed; expose loss in server diagnostics.
+			dropped += uint64(lagged.DroppedCount)
 		case <-tick.C:
+			if dropped > 0 {
+				slog.Debug("mcp: live update hints dropped", "component", "mcp", "count", dropped)
+				dropped = 0
+			}
 			// Sending can wait on a slow client's socket. Do it off this loop, one batch at a time, so
 			// the hub keeps draining; URIs that change meanwhile wait in pending for the next batch.
-			if !st.sending.CompareAndSwap(false, true) {
+			if !sending.CompareAndSwap(false, true) {
 				continue
 			}
 			st.mu.Lock()
+			if st.client != c || ctx.Err() != nil {
+				st.mu.Unlock()
+				sending.Store(false)
+				return
+			}
 			batch := st.pending
 			if len(batch) > 0 {
 				st.pending = map[string]struct{}{}
 			}
 			st.mu.Unlock()
 			if len(batch) == 0 {
-				st.sending.Store(false)
+				sending.Store(false)
 				continue
 			}
 			go func() {
-				defer st.sending.Store(false)
+				defer sending.Store(false)
 				for uri := range batch {
+					if ctx.Err() != nil {
+						return
+					}
 					// A no-op unless some open stream watches this URI.
-					ctx, cancel := context.WithTimeout(context.Background(), writeStall)
-					_ = st.s.server.ResourceUpdated(ctx, &sdk.ResourceUpdatedNotificationParams{URI: uri})
+					sendCtx, cancel := context.WithTimeout(ctx, writeStall)
+					err := st.s.server.ResourceUpdated(sendCtx, &sdk.ResourceUpdatedNotificationParams{URI: uri})
 					cancel()
+					if err != nil && ctx.Err() == nil {
+						slog.Debug("mcp: live update delivery failed", "component", "mcp", "error", err)
+					}
 				}
 			}()
 		}

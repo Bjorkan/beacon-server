@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -16,8 +17,11 @@ type toolProgressKey struct{}
 type toolProgress struct {
 	mu        sync.Mutex
 	completed int
-	notify    func(context.Context, int)
+	failed    bool
+	notify    func(context.Context, int) error
 }
+
+const progressSendTimeout = 500 * time.Millisecond
 
 func withToolProgress(ctx context.Context, req *sdk.CallToolRequest) context.Context {
 	if req == nil || req.Params == nil || req.Session == nil {
@@ -33,9 +37,9 @@ func withToolProgress(ctx context.Context, req *sdk.CallToolRequest) context.Con
 		return ctx
 	}
 	return context.WithValue(ctx, toolProgressKey{}, &toolProgress{
-		notify: func(ctx context.Context, completed int) {
+		notify: func(ctx context.Context, completed int) error {
 			// Total is intentionally omitted: backend work can depend on previous results.
-			_ = req.Session.NotifyProgress(ctx, &sdk.ProgressNotificationParams{
+			return req.Session.NotifyProgress(ctx, &sdk.ProgressNotificationParams{
 				ProgressToken: token,
 				Progress:      float64(completed),
 				Message:       fmt.Sprintf("%d data lookup(s) completed", completed),
@@ -51,9 +55,15 @@ func reportReadProgress(ctx context.Context) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || p.failed {
 		return
 	}
 	p.completed++
-	p.notify(ctx, p.completed)
+	// Best effort: a stalled notification must not spend the tool's read
+	// deadline or trigger another notification attempt on each lookup.
+	sendCtx, cancel := context.WithTimeout(ctx, progressSendTimeout)
+	defer cancel()
+	if err := p.notify(sendCtx, p.completed); err != nil {
+		p.failed = true
+	}
 }

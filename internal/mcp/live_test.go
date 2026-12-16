@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
@@ -205,5 +206,25 @@ func TestComparisonSupportsSuccessiveInteractiveChoices(t *testing.T) {
 	env, res := call(t, cs, "beacon_compare_nodes", map[string]any{"nodeA": "ridge", "nodeB": "hill", "onAmbiguous": "ask_user"})
 	if res.IsError || env.Status != "ok" || asked.Load() != 2 || env.Scope["nodeAId"] != nodeA || env.Scope["nodeBId"] != nodeB {
 		t.Fatalf("comparison: asked=%d env=%+v", asked.Load(), env)
+	}
+}
+
+func TestDisabledSubscriptionsWithHub(t *testing.T) {
+	srv, _ := liveServer(t, func(c *config.MCPConfig) {
+		off := false
+		c.Subscriptions.Enabled = &off
+	})
+	_, body := post(t, srv.URL, nil, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+	var result struct {
+		Result struct {
+			Capabilities struct {
+				Resources *struct {
+					Subscribe bool `json:"subscribe"`
+				} `json:"resources"`
+			} `json:"capabilities"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &result); err != nil || result.Result.Capabilities.Resources == nil || result.Result.Capabilities.Resources.Subscribe {
+		t.Fatalf("disabled subscription capability: %s (%v)", body, err)
 	}
 }
