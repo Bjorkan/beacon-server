@@ -35,7 +35,7 @@ type pageInfo struct {
 	HasMore    bool   `json:"hasMore"`
 	NextCursor string `json:"nextCursor,omitempty"`
 	Truncated  bool   `json:"truncated,omitempty"`
-	NextAfterObservationID int64 `json:"nextAfterObservationId,omitempty"`
+	NextAfterObservationID *int64 `json:"nextAfterObservationId,omitempty"`
 	ReturnedCount *int `json:"returnedCount,omitempty"`
 	TotalCount *int `json:"totalCount,omitempty"`
 }
