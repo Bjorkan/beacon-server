@@ -85,6 +85,13 @@ func (s *service) get(ctx context.Context, path string, query url.Values) (json.
 	raw, err := decodeRead(ctx, rec)
 	if err == nil {
 		raw, err = validateRESTResponse(path, raw)
+	} else if rec.statusOr200() == http.StatusNotFound {
+		// A fixed collection endpoint being absent is a backend problem,
+		// not evidence that the queried collection has no matches.
+		var ce *callError
+		if errors.As(err, &ce) && ce.Code == codeNotFound && ce.Reason != "UNKNOWN_AREA" && !strings.Contains(Catalog[readOperation(path)], "{") {
+			err = &callError{Code: codeUnavailable, Reason: "UPSTREAM_ENDPOINT_MISSING", Message: "The required data endpoint is unavailable. No absence of matching data can be inferred."}
+		}
 	}
 	if err == nil {
 		reportReadProgress(ctx)
@@ -112,8 +119,11 @@ func decodeRead(ctx context.Context, rec *boundedRecorder) (json.RawMessage, err
 	}
 	if status >= 200 && status < 300 {
 		body := bytes.TrimSpace(rec.body.Bytes())
-		if (len(body) == 0 && status != http.StatusNoContent) || (len(body) != 0 && !json.Valid(body)) {
-			return nil, &callError{Code: codeInternal, Message: "The server returned invalid JSON."}
+		if len(body) == 0 && status != http.StatusNoContent {
+			return nil, missingREST()
+		}
+		if len(body) != 0 && (status == http.StatusNoContent || !json.Valid(body)) {
+			return nil, malformedREST()
 		}
 		return json.RawMessage(body), nil
 	}

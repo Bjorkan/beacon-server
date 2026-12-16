@@ -27,6 +27,11 @@ func openResultModel(s *jsonschema.Schema) {
 	}
 	if s.Properties != nil {
 		s.AdditionalProperties = nil
+		for _, name := range []string{"id", "packetHash", "traceTag", "iata", "slug"} {
+			if p := s.Properties[name]; p != nil && p.Type == "string" {
+				p.MinLength = ptr(1)
+			}
+		}
 	}
 	if len(s.Types) == 2 && slices.Contains(s.Types, "null") && slices.Contains(s.Types, "array") {
 		s.Type, s.Types = "array", nil
@@ -170,6 +175,9 @@ func outputSchema(name string) map[string]any {
 		"summary":    nonemptyText(),
 		"reason":     nonemptyText(),
 		"data":       resultDataSchema(name),
+		"scope":      map[string]any{"type": "object"},
+		"page":       resultModel[pageInfo](),
+		"notes":      arrayResult(map[string]any{"type": "string"}),
 		"error":      map[string]any{"type": "object", "required": []string{"code", "message"}, "properties": map[string]any{"code": nonemptyText(), "message": nonemptyText()}},
 		"candidates": map[string]any{"type": "array", "minItems": 1, "items": candidate},
 	}

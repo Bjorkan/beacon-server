@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/MeshCore-Beacon/beacon-server/internal/api"
 )
 
 // These are the semantic anchors used by MCP, not a second copy of the full
@@ -45,72 +47,81 @@ type readContract struct {
 	kind readKind
 	root fields
 	row  fields
+	decode func(json.RawMessage) error
 }
 
 func objectRead(f fields) readContract { return readContract{kind: readObject, root: f} }
 func arrayRead(f fields) readContract  { return readContract{kind: readArray, row: f} }
 func pageRead(f fields) readContract   { return readContract{kind: readPage, row: f} }
 
+func typedRead[T any](c readContract) readContract {
+	c.decode = func(raw json.RawMessage) error {
+		var data T
+		return json.Unmarshal(raw, &data)
+	}
+	return c
+}
+
 // Every exposed REST operation must have an explicit response shape. A nil
 // slice is a legitimate empty collection only on documented array fields.
 var readContracts = map[string]readContract{
 	"brokers.list":             arrayRead(fields{"name": textField, "connected": booleanField}),
 	"brokers.sources":          arrayRead(fields{"name": textField}),
-	"channels.get":             objectRead(fields{"id": integerField}),
-	"channels.list":            pageRead(fields{"id": integerField, "channelHash": textField}),
-	"channels.messages":        pageRead(fields{"id": integerField}),
+	"channels.get":             typedRead[api.Channel](objectRead(fields{"id": integerField})),
+	"channels.list":            typedRead[api.ChannelPage](pageRead(fields{"id": integerField, "channelHash": textField})),
+	"channels.messages":        typedRead[api.Page[api.ChannelMessage]](pageRead(fields{"id": integerField})),
 	"iatas.border":             objectRead(fields{"type": textField, "geometry": objectField}),
-	"iatas.get":                objectRead(fields{"iata": textField}),
-	"iatas.list":               arrayRead(fields{"iata": textField}),
-	"info.get":                 objectRead(fields{"serverVersion": textField, "features": objectField, "display": objectField, "limits": objectField}),
-	"messages.backfill":        arrayRead(fields{"id": integerField}),
-	"messages.list":            pageRead(fields{"id": integerField}),
-	"nodes.activity":           objectRead(fields{"summary": objectField, "points": rowsField}),
-	"nodes.get":                objectRead(fields{"id": textField}),
-	"nodes.latestTelemetry":    {kind: readItems, row: fields{"nodeId": textField}},
-	"nodes.list":               pageRead(fields{"id": textField}),
-	"nodes.neighbors":          arrayRead(fields{"id": textField}),
-	"nodes.observations":       pageRead(fields{"id": integerField, "packetHash": textField}),
-	"nodes.poller":             objectRead(fields{"readings24h": countField, "targets": rowsField}),
-	"nodes.polling":            objectRead(fields{"polled": booleanField}),
-	"nodes.reach":              objectRead(fields{"packets": countField, "areas": rowsField, "directions": rowsField}),
-	"nodes.telemetry":          objectRead(fields{"range": textField, "points": rowsField}),
-	"observers.activity":       objectRead(fields{"range": textField, "points": rowsField}),
-	"observers.adverts":        pageRead(fields{"id": integerField, "packetHash": textField}),
-	"observers.directory":      pageRead(fields{"id": textField, "observationCount": countField}),
-	"observers.get":            objectRead(fields{"id": textField}),
-	"observers.list":           pageRead(fields{"id": textField}),
-	"observers.telemetry":      objectRead(fields{"range": textField, "points": rowsField}),
-	"packets.backfill":         arrayRead(fields{"packetHash": textField}),
-	"packets.get":              objectRead(fields{"packetHash": textField}),
-	"packets.list":             pageRead(fields{"packetHash": textField}),
-	"regions.get":              objectRead(fields{"id": integerField, "slug": textField, "iatas": stringsField}),
-	"regions.list":             arrayRead(fields{"slug": textField, "id": integerField, "iatas": stringsField}),
-	"routes.carriers":          objectRead(fields{"packets": countField, "carriers": rowsField}),
-	"routes.cross":             arrayRead(fields{"totalHops": countField}),
-	"routes.crossings":         objectRead(fields{"crossingPackets": countField, "repeaters": rowsField}),
-	"routes.evidence":          pageRead(fields{"id": integerField}),
-	"routes.list":              arrayRead(fields{"id": integerField, "lastSeen": integerField}),
-	"routes.search":            arrayRead(fields{"id": integerField}),
-	"scopes.get":               objectRead(fields{"name": textField}),
-	"scopes.list":              {kind: readStrings},
-	"stats.clockDrift":         arrayRead(fields{"nodeId": textField, "clockDriftSeconds": integerField}),
-	"stats.nodeTypes":          arrayRead(fields{"nodeType": integerField, "count": countField}),
-	"stats.observations":       arrayRead(fields{"hour": integerField, "observationCount": countField}),
-	"stats.observerComparison": objectRead(fields{"both": countField, "onlyA": countField, "onlyB": countField, "totalPackets": countField}),
-	"stats.overview":           objectRead(fields{"since": integerField, "until": integerField, "windowHours": countField, "totalPackets": countField, "totalObservations": countField}),
-	"stats.paths":              objectRead(fields{"since": integerField, "until": integerField, "receptions": countField, "pathLengths": rowsField}),
-	"stats.payloadBreakdown":   arrayRead(fields{"payloadType": integerField, "count": countField}),
-	"stats.radioPresets":       arrayRead(fields{"preset": textField, "count": countField}),
-	"stats.scopes":             arrayRead(fields{"name": textField, "packetCount": countField}),
-	"stats.series":             objectRead(fields{"since": integerField, "until": integerField, "summary": objectField, "hours": rowsField}),
-	"stats.signal":             objectRead(fields{"since": integerField, "until": integerField, "receptions": countField}),
-	"stats.topAdvertisers":     arrayRead(fields{"nodeId": textField, "advertCount": countField}),
-	"stats.topNodes":           arrayRead(fields{"nodeId": textField, "observationCount": countField}),
-	"stats.topObservers":       arrayRead(fields{"observerId": textField, "observationCount": countField}),
-	"stats.topTalkers":         arrayRead(fields{"senderName": stringField, "messageCount": countField}),
-	"traces.get":               objectRead(fields{"traceTag": textField, "packets": rowsField}),
-	"traces.list":              arrayRead(fields{"traceTag": textField, "packetCount": countField}),
+	"iatas.get":                typedRead[api.IATA](objectRead(fields{"iata": textField})),
+	"iatas.list":               typedRead[[]api.IATA](arrayRead(fields{"iata": textField})),
+	"info.get":                 typedRead[api.Info](objectRead(fields{"serverVersion": textField, "features": objectField, "display": objectField, "limits": objectField})),
+	"messages.backfill":        typedRead[[]api.ChannelMessage](arrayRead(fields{"id": integerField})),
+	"messages.list":            typedRead[api.Page[api.ChannelMessage]](pageRead(fields{"id": integerField})),
+	"nodes.activity":           typedRead[api.NodeActivity](objectRead(fields{"summary": objectField, "points": rowsField})),
+	"nodes.get":                typedRead[api.Node](objectRead(fields{"id": textField})),
+	"nodes.latestTelemetry":    typedRead[api.NodeLatestReadings](readContract{kind: readItems, row: fields{"nodeId": textField}}),
+	"nodes.list":               typedRead[api.NodePage](pageRead(fields{"id": textField})),
+	"nodes.neighbors":          typedRead[[]api.NodeNeighbor](arrayRead(fields{"id": textField})),
+	"nodes.observations":       typedRead[api.Page[api.PacketObservationSummary]](pageRead(fields{"id": integerField, "packetHash": textField})),
+	"nodes.poller":             typedRead[api.NodePoller](objectRead(fields{"readings24h": countField, "targets": rowsField})),
+	"nodes.polling":            typedRead[api.NodePolling](objectRead(fields{"polled": booleanField})),
+	"nodes.reach":              typedRead[api.NodeReach](objectRead(fields{"packets": countField, "areas": rowsField, "directions": rowsField})),
+	"nodes.telemetry":          typedRead[api.NodeTelemetry](objectRead(fields{"range": textField, "points": rowsField})),
+	"observers.activity":       typedRead[api.ObserverActivity](objectRead(fields{"range": textField, "points": rowsField})),
+	"observers.adverts":        typedRead[api.Page[api.AdvertObservation]](pageRead(fields{"id": integerField, "packetHash": textField})),
+	"observers.directory":      typedRead[api.ObserverDirectory](pageRead(fields{"id": textField, "observationCount": countField})),
+	"observers.get":            typedRead[api.Observer](objectRead(fields{"id": textField})),
+	"observers.list":           typedRead[api.ObserverPage](pageRead(fields{"id": textField})),
+	"observers.telemetry":      typedRead[api.ObserverTelemetry](objectRead(fields{"range": textField, "points": rowsField})),
+	"packets.backfill":         typedRead[[]api.PacketSummary](arrayRead(fields{"packetHash": textField})),
+	"packets.get":              typedRead[api.Packet](objectRead(fields{"packetHash": textField})),
+	"packets.list":             typedRead[api.PacketPage](pageRead(fields{"packetHash": textField})),
+	"regions.get":              typedRead[api.Region](objectRead(fields{"id": integerField, "slug": textField, "iatas": stringsField})),
+	"regions.list":             typedRead[[]api.Region](arrayRead(fields{"slug": textField, "id": integerField, "iatas": stringsField})),
+	"routes.carriers":          typedRead[api.AreaCarriers](objectRead(fields{"packets": countField, "carriers": rowsField})),
+	"routes.cross":             typedRead[[]api.CrossIATARoute](arrayRead(fields{"totalHops": countField})),
+	"routes.crossings":         typedRead[api.Crossings](objectRead(fields{"crossingPackets": countField, "repeaters": rowsField})),
+	"routes.evidence":          typedRead[api.RouteEvidence](pageRead(fields{"id": integerField})),
+	"routes.list":              typedRead[[]api.KnownRoute](arrayRead(fields{"id": integerField, "lastSeen": integerField})),
+	"routes.search":            typedRead[[]api.KnownRoute](arrayRead(fields{"id": integerField})),
+	"scopes.get":               typedRead[api.ScopeDetail](objectRead(fields{"name": textField})),
+	"scopes.list":              typedRead[[]string](readContract{kind: readStrings}),
+	"stats.clockDrift":         typedRead[[]api.ClockDriftEntry](arrayRead(fields{"nodeId": textField, "clockDriftSeconds": integerField})),
+	"stats.nodeTypes":          typedRead[[]api.NodeTypeCount](arrayRead(fields{"nodeType": integerField, "count": countField})),
+	"stats.observations":       typedRead[[]api.ObservationPoint](arrayRead(fields{"hour": integerField, "observationCount": countField})),
+	"stats.observerComparison": typedRead[api.ObserverComparison](objectRead(fields{"both": countField, "onlyA": countField, "onlyB": countField, "totalPackets": countField})),
+	"stats.overview":           typedRead[api.StatsOverview](objectRead(fields{"since": integerField, "until": integerField, "windowHours": countField, "totalPackets": countField, "totalObservations": countField})),
+	"stats.paths":              typedRead[api.PathStats](objectRead(fields{"since": integerField, "until": integerField, "receptions": countField, "pathLengths": rowsField})),
+	"stats.payloadBreakdown":   typedRead[[]api.PayloadBreakdownItem](arrayRead(fields{"payloadType": integerField, "count": countField})),
+	"stats.radioPresets":       typedRead[[]api.RadioPreset](arrayRead(fields{"preset": textField, "count": countField})),
+	"stats.scopes":             typedRead[[]api.ScopeStats](arrayRead(fields{"name": textField, "packetCount": countField})),
+	"stats.series":             typedRead[api.StatsSeries](objectRead(fields{"since": integerField, "until": integerField, "summary": objectField, "hours": rowsField})),
+	"stats.signal":             typedRead[api.SignalStats](objectRead(fields{"since": integerField, "until": integerField, "receptions": countField})),
+	"stats.topAdvertisers":     typedRead[[]api.TopAdvertiser](arrayRead(fields{"nodeId": textField, "advertCount": countField})),
+	"stats.topNodes":           typedRead[[]api.TopNode](arrayRead(fields{"nodeId": textField, "observationCount": countField})),
+	"stats.topObservers":       typedRead[[]api.TopObserver](arrayRead(fields{"observerId": textField, "observationCount": countField})),
+	"stats.topTalkers":         typedRead[[]api.TopTalker](arrayRead(fields{"senderName": stringField, "messageCount": countField})),
+	"traces.get":               typedRead[api.TraceDetail](objectRead(fields{"traceTag": textField, "packets": rowsField})),
+	"traces.list":              typedRead[[]api.TraceTagSummary](arrayRead(fields{"traceTag": textField, "packetCount": countField})),
 }
 
 // Match the reviewed catalogue, preferring literal paths to parameterized
@@ -146,6 +157,10 @@ func readOperation(path string) string {
 
 func malformedREST() *callError {
 	return &callError{Code: codeInternal, Reason: "INVALID_UPSTREAM_RESPONSE", Message: "The server returned a missing or malformed response. No result or continuation was inferred from it."}
+}
+
+func missingREST() *callError {
+	return &callError{Code: codeInternal, Reason: "UPSTREAM_DATA_MISSING", Message: "The server omitted data required by this operation. This is not an empty result."}
 }
 
 func validField(v any, kind fieldKind) bool {
@@ -232,12 +247,18 @@ func validateRESTResponse(path string, raw json.RawMessage) (json.RawMessage, er
 		if id == "iatas.border" {
 			return nil, nil
 		}
-		return nil, malformedREST()
+		return nil, missingREST()
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var data any
 	if !json.Valid(raw) || dec.Decode(&data) != nil {
+		return nil, malformedREST()
+	}
+	if data == nil && c.kind != readArray && c.kind != readStrings {
+		return nil, missingREST()
+	}
+	if c.decode != nil && c.decode(raw) != nil {
 		return nil, malformedREST()
 	}
 	changed := false
@@ -283,6 +304,16 @@ func validateRESTResponse(path string, raw json.RawMessage) (json.RawMessage, er
 			}
 		}
 		m["items"] = rows
+		if id == "routes.evidence" {
+			route, ok := m["route"].(map[string]any)
+			if !ok || !checkRESTFields(route, fields{"id": integerField, "iata": textField, "pathKey": textField}, &changed) {
+				return nil, malformedREST()
+			}
+			parts := strings.Split(path, "/")
+			if len(parts) != 5 || !strings.EqualFold(route["iata"].(string), parts[2]) || !strings.EqualFold(route["pathKey"].(string), parts[3]) {
+				return nil, malformedREST()
+			}
+		}
 	}
 	if !changed {
 		return raw, nil // preserve exact numbers and original wire representation
@@ -331,14 +362,20 @@ func checkRESTDetail(id, path string, m map[string]any, changed *bool) bool {
 		if !checkRESTFields(summary, fields{"observations": countField, "uniquePackets": countField}, changed) {
 			return false
 		}
+		start, _ := m["since"].(json.Number).Int64()
+		end, _ := m["until"].(json.Number).Int64()
+		hours := m["hours"].([]any)
+		if end < start || start%3600000 != 0 || end%3600000 != 0 || uint64(end)-uint64(start) != uint64(len(hours))*3600000 {
+			return false
+		}
 		var previous int64
-		for i, item := range m["hours"].([]any) {
+		for i, item := range hours {
 			row := item.(map[string]any)
 			if !checkRESTFields(row, fields{"hour": integerField, "status": textField}, changed) {
 				return false
 			}
 			hour, _ := row["hour"].(json.Number).Int64()
-			if hour%3600000 != 0 || i > 0 && (previous > math.MaxInt64-3600000 || hour != previous+3600000) {
+			if hour%3600000 != 0 || i == 0 && hour != start || i > 0 && (previous > math.MaxInt64-3600000 || hour != previous+3600000) {
 				return false
 			}
 			previous = hour

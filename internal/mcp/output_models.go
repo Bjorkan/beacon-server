@@ -12,14 +12,15 @@ type entityOutput struct {
 }
 
 type nodeOutput struct {
-	entityOutput
+	ID              string  `json:"id"`
+	Name            *string `json:"name,omitempty"`
 	LastSeen        string  `json:"lastSeen,omitempty"`
 	LastHeardInArea *string `json:"lastHeardInArea,omitempty"`
 	LocationMatch   string  `json:"locationMatch,omitempty"`
 }
 
 type observerOutput struct {
-	entityOutput
+	ID           string `json:"id"`
 	ObserverType string `json:"observerType,omitempty"`
 }
 

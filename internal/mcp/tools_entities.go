@@ -379,7 +379,7 @@ func entityTools() []*tool {
 				if !ok {
 					return nil, &callError{Code: codeInternal, Message: "Latest telemetry returned a malformed object."}
 				}
-				rows, _, err := checkedList(m, false)
+				rows, _, err := checkedList(m["items"], false)
 				if err != nil {
 					return nil, err
 				}
