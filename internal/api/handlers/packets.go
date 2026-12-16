@@ -4,8 +4,8 @@
 package handlers
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"encoding/hex"
 	"errors"
 	"net/http"
