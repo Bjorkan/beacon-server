@@ -50,18 +50,18 @@ func TestScopeBreakdownSortsBeforeLimit(t *testing.T) {
 	}
 }
 
-func TestPacketBackfillDoesNotInventCheckpoint(t *testing.T) {
+func TestPacketBackfillAdvancesOnlyDeliveredObservationIDs(t *testing.T) {
 	f := newFakeReads()
 	f.routes["/packets/backfill"] = func(r *http.Request) (int, string) {
 		q := r.URL.Query()
 		if q.Get("limit") != "3" || q.Get("afterObservationId") != "10" {
 			t.Errorf("backfill query: %v", q)
 		}
-		return 200, `[{"packetHash":"a"},{"packetHash":"a"},{"packetHash":"b"}]`
+		return 200, `[{"packetHash":"a","observationId":11},{"packetHash":"a","observationId":14},{"packetHash":"b","observationId":15}]`
 	}
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, _ := call(t, cs, "beacon_search_packets", map[string]any{"afterObservationId": 10, "limit": 2})
-	if env.Status != "ok" || env.Page == nil || env.Page.HasMore || !env.Page.Truncated || env.Page.NextCursor != "" || count(env.Data) != 2 || env.Scope["continuationAvailable"] != false || env.Scope["additionalRowsExist"] != true {
+	if env.Status != "ok" || env.Page == nil || env.Page.HasMore || !env.Page.Truncated || env.Page.NextCursor != "" || count(env.Data) != 2 || env.Scope["continuationAvailable"] != true || env.Scope["additionalRowsExist"] != true || env.Scope["nextAfterObservationId"] != float64(14) {
 		t.Fatalf("backfill page: %+v", env)
 	}
 	for _, v := range env.Data.([]any) {
@@ -377,6 +377,19 @@ func TestDailyStatsRejectMalformedOrDuplicateHours(t *testing.T) {
 		}
 		if err := compactStatsSeries(&envelope{Data: sh.value}, args{"interval": "24h"}); err == nil {
 			t.Fatalf("accepted malformed series: %s", raw)
+		}
+	}
+}
+
+func TestPacketBackfillRejectsInvalidObservationIDs(t *testing.T) {
+	for _, raw := range []string{
+		`[{"packetHash":"a"}]`,
+		`[{"observationId":10}]`,
+		`[{"observationId":11},{"observationId":11}]`,
+		`[{"observationId":9007199254740992}]`,
+	} {
+		if _, err := backfillResult([]byte(raw), args{"afterObservationId": 10, "limit": 1}, map[string]any{}); err == nil {
+			t.Errorf("accepted invalid backfill: %s", raw)
 		}
 	}
 }

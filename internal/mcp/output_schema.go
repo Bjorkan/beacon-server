@@ -50,11 +50,13 @@ func outputSchema(name string) map[string]any {
 		})
 	case "beacon_search_packets":
 		properties["scope"] = obj(map[string]any{
-			"continuationAvailable": map[string]any{"type": "boolean"},
-			"additionalRowsExist":   map[string]any{"type": "boolean"},
+			"continuationAvailable":  map[string]any{"type": "boolean"},
+			"additionalRowsExist":    map[string]any{"type": "boolean"},
+			"nextAfterObservationId": integer("Last delivered observation ID"),
 		})
 		properties["data"] = list(map[string]any{
 			"packetHash":       str("Packet identity; may repeat across observation backfill rows"),
+			"observationId":    integer("Observation ID in backfill rows"),
 			"observationCount": integer("Stored hearings for this packet, not number of returned rows"),
 		})
 	case "beacon_get_network_overview":

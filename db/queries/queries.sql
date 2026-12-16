@@ -1126,7 +1126,8 @@ SELECT
   po.path_bytes AS latest_observer_path_bytes,
   p.raw_payload,
   p.origin_pubkey,
-  ts.name AS scope_name
+  ts.name AS scope_name,
+  po.id AS observation_id
 FROM packets p
 JOIN packet_observations po ON po.packet_hash = p.packet_hash
 LEFT JOIN observers o ON o.id = po.observer_id

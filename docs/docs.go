@@ -11727,6 +11727,10 @@ const docTemplate = `{
                 "observationCount": {
                     "type": "integer"
                 },
+                "observationId": {
+                    "description": "observation row ID, only in backfill",
+                    "type": "integer"
+                },
                 "packetHash": {
                     "description": "hex-encoded",
                     "type": "string"

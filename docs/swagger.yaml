@@ -2632,6 +2632,9 @@ definitions:
         $ref: '#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.PacketLatestObserver'
       observationCount:
         type: integer
+      observationId:
+        description: observation row ID, only in backfill
+        type: integer
       packetHash:
         description: hex-encoded
         type: string

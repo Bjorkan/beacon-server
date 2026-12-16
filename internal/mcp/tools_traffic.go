@@ -26,13 +26,13 @@ func trafficTools() []*tool {
 	return []*tool{
 		{
 			name: "beacon_search_packets", title: "Search packets",
-			desc: "Recent packets, newest first; one row per packet. Backfill is one batch of observation rows, not pageable.",
+			desc: "Recent packets, newest first; backfill returns observation rows ordered by ID.",
 			args: with(areaArgs,
 				arg{name: "payloadType", kind: "string", enum: payloadTypes, desc: "Payload type; grp_txt is channel text, txt_msg direct text."},
 				arg{name: "routeType", kind: "string", enum: []string{"transport_flood", "flood", "direct", "transport_direct"}, desc: "Route type."},
 				arg{name: "scope", kind: "string", desc: "Exact scope name, e.g. #bc."},
 				arg{name: "hashPrefix", kind: "string", desc: "Start of a packet hash, 4-16 hex characters."},
-				arg{name: "afterObservationId", kind: "integer", min: 0, max: 1<<53 - 1, desc: "External observation ID (0 oldest). No next ID/cursor. Excludes since, until, hashPrefix, cursor."},
+				arg{name: "afterObservationId", kind: "integer", min: 0, max: 1<<53 - 1, desc: "Observation ID (0 oldest); resume with scope.nextAfterObservationId. Excludes times, hashPrefix, cursor."},
 				argSince, argUntil, argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}

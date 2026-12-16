@@ -45,6 +45,7 @@ type PacketSummary struct {
 	FirstHeardAt     int64                 `json:"firstHeardAt"`    // epoch ms
 	LastHeardAt      int64                 `json:"lastHeardAt"`     // epoch ms
 	ObservationCount int32                 `json:"observationCount"`
+	ObservationID    *int64                `json:"observationId,omitempty"` // observation row ID, only in backfill
 	LatestObserver   *PacketLatestObserver `json:"latestObserver,omitempty"`
 	Summary          *string               `json:"summary,omitempty"` // advert name, or the ACK/TRACE/PING summary; omitted when unavailable
 }

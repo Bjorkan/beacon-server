@@ -322,6 +322,7 @@ func (s *Store) ListPacketsAfterID(ctx context.Context, afterObservationID int64
 			FirstHeardAt:     v.FirstHeardAt.Time.UnixMilli(),
 			LastHeardAt:      v.LastHeardAt.Time.UnixMilli(),
 			ObservationCount: int32(v.ObservationCount),
+			ObservationID:    &v.ObservationID,
 		}
 		if v.Summary != "" {
 			item.Summary = &v.Summary

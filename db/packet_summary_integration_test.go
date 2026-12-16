@@ -135,5 +135,10 @@ SELECT id,decode(lpad(to_hex(id),2,'0'),'hex'),'00000000-0000-0000-0000-00000000
 			t.Fatal(err)
 		}
 		check(rows)
+		for i, row := range rows {
+			if row.ObservationID == nil || *row.ObservationID != int64(i+1) {
+				t.Fatalf("backfill row %d has wrong observation ID: %v", i, row.ObservationID)
+			}
+		}
 	}
 }
