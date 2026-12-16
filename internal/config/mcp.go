@@ -28,6 +28,9 @@ type MCPConfig struct {
 	// assistant that makes several calls in parallel.
 	MaxConcurrentPerClient int                    `yaml:"max_concurrent_per_client"`
 	Subscriptions          MCPSubscriptionsConfig `yaml:"subscriptions"`
+	// Progress enables SSE tool responses and progress notifications for requesting clients.
+	// Off by default to preserve JSON-only client compatibility.
+	Progress bool `yaml:"progress"`
 }
 
 // MCPKeyConfig is one named caller in private mode.
@@ -65,6 +68,7 @@ type ResolvedMCP struct {
 	MaxConcurrent          int
 	MaxConcurrentPerClient int
 	Subscriptions          bool
+	Progress               bool
 	Traffic                bool
 	MaxStreams             int
 	MaxStreamsPerClient    int
@@ -88,6 +92,7 @@ func (m MCPConfig) Resolve() (ResolvedMCP, error) {
 		MaxConcurrent:          m.MaxConcurrent,
 		MaxConcurrentPerClient: m.MaxConcurrentPerClient,
 		Subscriptions:          m.Subscriptions.Enabled == nil || *m.Subscriptions.Enabled,
+		Progress:               m.Progress,
 		Traffic:                m.Subscriptions.Traffic,
 		MaxStreams:             m.Subscriptions.MaxStreams,
 		MaxStreamsPerClient:    m.Subscriptions.MaxStreamsPerClient,
