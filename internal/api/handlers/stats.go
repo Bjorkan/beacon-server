@@ -158,6 +158,7 @@ func getStatsObservations(reader api.Reader) http.HandlerFunc {
 //	@Success	200		{array}		api.PayloadBreakdownItem
 //	@Failure	400		{object}		handlers.APIError
 //	@Failure	500		{object}	handlers.APIError
+//	@Failure	501		{object}		handlers.APIError	"The reader does not support bounded payload breakdowns"
 //	@Failure	503		{object}	handlers.APIError	"The read took too long: retry after Retry-After seconds"
 //	@Router		/stats/payload-breakdown [get]
 func getStatsPayloadBreakdown(reader api.Reader) http.HandlerFunc {
