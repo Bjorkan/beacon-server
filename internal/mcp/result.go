@@ -16,6 +16,7 @@ import (
 type envelope struct {
 	Status     string           `json:"status"` // ok, not_found, ambiguous or error
 	Summary    string           `json:"summary,omitempty"`
+	Reason     string           `json:"reason,omitempty"`
 	Scope      map[string]any   `json:"scope,omitempty"`
 	Data       any              `json:"data,omitempty"`
 	Page       *pageInfo        `json:"page,omitempty"`
