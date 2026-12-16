@@ -76,7 +76,11 @@ func (s *service) get(ctx context.Context, path string, query url.Values) (json.
 		return nil, &callError{Code: codeInternal, Message: "The server could not answer this request."}
 	}
 	metrics.MCPReads.WithLabelValues(strconv.Itoa(rec.statusOr200() / 100 * 100)).Inc()
-	return decodeRead(ctx, rec)
+	raw, err := decodeRead(ctx, rec)
+	if err == nil {
+		reportReadProgress(ctx)
+	}
+	return raw, err
 }
 
 // serveRead runs the handler and contains a panic. This call is outside the HTTP router's own
