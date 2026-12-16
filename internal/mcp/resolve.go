@@ -35,6 +35,7 @@ func (s *service) resolveNode(ctx context.Context, ref string, areaQuery url.Val
 	if uuidSpec.MatchString(ref) {
 		return &entity{ID: strings.ToLower(ref)}, nil, nil
 	}
+	hasMore := false
 	search := func(param, value string) ([]map[string]any, error) {
 		q := url.Values{param: {value}, "limit": {"6"}}
 		for k, v := range areaQuery {
@@ -46,10 +47,12 @@ func (s *service) resolveNode(ctx context.Context, ref string, areaQuery url.Val
 		}
 		var page struct {
 			Items []map[string]any `json:"items"`
+			HasMore bool `json:"hasMore"`
 		}
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return nil, &callError{Code: codeInternal, Message: "The server returned data that could not be read."}
 		}
+		hasMore = page.HasMore
 		return page.Items, nil
 	}
 	var found []map[string]any
@@ -66,7 +69,7 @@ func (s *service) resolveNode(ctx context.Context, ref string, areaQuery url.Val
 	if err != nil {
 		return nil, nil, err
 	}
-	return pick("node", ref, found, "name", func(m map[string]any) map[string]any {
+	return pickPage("node", ref, found, hasMore, "name", func(m map[string]any) map[string]any {
 		return keep(m, "id", "name", "nodeTypeName", "publicKey", "lastSeen", "iatas")
 	})
 }
@@ -86,19 +89,27 @@ func (s *service) resolveObserver(ctx context.Context, ref string, areaQuery url
 	}
 	var page struct {
 		Items []map[string]any `json:"items"`
+		HasMore bool `json:"hasMore"`
 	}
 	if err := json.Unmarshal(raw, &page); err != nil {
 		return nil, nil, &callError{Code: codeInternal, Message: "The server returned data that could not be read."}
 	}
-	return pick("observer", ref, page.Items, "displayName", func(m map[string]any) map[string]any {
+	return pickPage("observer", ref, page.Items, page.HasMore, "displayName", func(m map[string]any) map[string]any {
 		return keep(m, "id", "displayName", "iata", "status", "observerType", "lastSeen")
 	})
 }
 
 // pick settles on one match: the only one, or the only exact name. Anything else goes back to the caller.
 func pick(kind, ref string, found []map[string]any, nameKey string, brief func(map[string]any) map[string]any) (*entity, *envelope, error) {
+	return pickPage(kind, ref, found, false, nameKey, brief)
+}
+
+func pickPage(kind, ref string, found []map[string]any, hasMore bool, nameKey string, brief func(map[string]any) map[string]any) (*entity, *envelope, error) {
 	chosen := -1
-	if len(found) == 1 {
+	if hasMore {
+		// An unseen page may contain another exact match. Do not silently
+		// resolve a broad name or hash to the one visible exact candidate.
+	} else if len(found) == 1 {
 		chosen = 0
 	} else {
 		for i, m := range found {
@@ -131,7 +142,13 @@ func pick(kind, ref string, found []map[string]any, nameKey string, brief func(m
 		}
 		candidates = append(candidates, c)
 	}
-	return nil, ambiguous(kind, ref, candidates), nil
+	env := ambiguous(kind, ref, candidates)
+	if hasMore || len(found) > maxCandidates {
+		n := len(candidates)
+		env.Page = &pageInfo{Truncated: true, ReturnedCount: &n}
+		env.Notes = append(env.Notes, "Candidate list is incomplete. Narrow the name/key or choose a known ID; do not assume there are only these matches.")
+	}
+	return nil, env, nil
 }
 
 func keep(m map[string]any, keys ...string) map[string]any {
