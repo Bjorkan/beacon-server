@@ -2470,6 +2470,11 @@ SELECT
 FROM analytics_hourly_payload_breakdown
 WHERE (COALESCE(cardinality($1::bpchar[]), 0) = 0 OR iata = ANY($1::bpchar[]))
   AND hour >= $2::timestamptz
+  AND hour < COALESCE($3::timestamptz, 'infinity'::timestamptz)
+  AND ($3::timestamptz IS NULL OR EXISTS (
+    SELECT 1 FROM analytics_rollup_hours r
+    WHERE r.hour = analytics_hourly_payload_breakdown.hour AND r.status = 'complete'
+  ))
 GROUP BY payload_type
 ORDER BY count DESC
 `
@@ -2477,6 +2482,7 @@ ORDER BY count DESC
 type GetStatsPayloadBreakdownParams struct {
 	Iatas []string           `json:"iatas"`
 	Since pgtype.Timestamptz `json:"since"`
+	Until pgtype.Timestamptz `json:"until"`
 }
 
 type GetStatsPayloadBreakdownRow struct {
@@ -2484,9 +2490,9 @@ type GetStatsPayloadBreakdownRow struct {
 	Count       int64 `json:"count"`
 }
 
-// Payload-type observation counts since the given hour, from the hourly rollup.
+// Payload-type observation counts from the hourly rollup. A bounded window includes complete hours only.
 func (q *Queries) GetStatsPayloadBreakdown(ctx context.Context, arg GetStatsPayloadBreakdownParams) ([]GetStatsPayloadBreakdownRow, error) {
-	rows, err := q.db.Query(ctx, getStatsPayloadBreakdown, arg.Iatas, arg.Since)
+	rows, err := q.db.Query(ctx, getStatsPayloadBreakdown, arg.Iatas, arg.Since, arg.Until)
 	if err != nil {
 		return nil, err
 	}
