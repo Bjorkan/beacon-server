@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/MeshCore-Beacon/beacon-server/internal/borders"
 	"github.com/google/uuid"
@@ -59,4 +60,17 @@ func (r *localBorderReader) GetNode(ctx context.Context, id uuid.UUID) (*Node, e
 	copy := *node
 	copy.PossiblyForeign = r.local.PossiblyForeign(node.NodeType, node.Latitude, node.Longitude)
 	return &copy, nil
+}
+
+// GetStatsPayloadBreakdownWindow forwards the optional read capability through
+// the node-border decorator without changing the requested window.
+func (r *localBorderReader) GetStatsPayloadBreakdownWindow(ctx context.Context, iatas []string, since, until time.Time) ([]PayloadBreakdownItem, error) {
+	if until.IsZero() {
+		return r.Reader.GetStatsPayloadBreakdown(ctx, iatas, since)
+	}
+	bounded, ok := r.Reader.(PayloadBreakdownWindowReader)
+	if !ok {
+		return nil, ErrPayloadBreakdownWindowUnsupported
+	}
+	return bounded.GetStatsPayloadBreakdownWindow(ctx, iatas, since, until)
 }
