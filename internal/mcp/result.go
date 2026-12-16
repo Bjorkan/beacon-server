@@ -323,6 +323,11 @@ func checkedList(v any, requirePage bool) ([]any, *pageInfo, error) {
 			if _, ok := more.(bool); !ok {
 				return nil, nil, bad
 			}
+		} else if requirePage {
+			return nil, nil, bad
+		}
+		if page.HasMore && (count(items) == 0 || page.NextCursor == "") {
+			return nil, nil, bad
 		}
 	}
 	if items == nil && (page == nil || !page.HasMore) {

@@ -111,7 +111,7 @@ func apiTools() []*tool {
 			}
 			env := &envelope{Scope: map[string]any{"operation": op.ID, "effectiveQuery": query}, Summary: op.Summary}
 			if sh.value == nil {
-				if op.ID == "iatas.border" {
+				if op.ID == "iatas.border" && len(raw) == 0 {
 					env.Status = "not_found"
 					env.Summary = "No border is configured for this area."
 					return env, nil

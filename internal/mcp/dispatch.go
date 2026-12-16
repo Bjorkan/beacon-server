@@ -84,6 +84,9 @@ func (s *service) get(ctx context.Context, path string, query url.Values) (json.
 	metrics.MCPReads.WithLabelValues(strconv.Itoa(rec.statusOr200() / 100 * 100)).Inc()
 	raw, err := decodeRead(ctx, rec)
 	if err == nil {
+		raw, err = validateRESTResponse(path, raw)
+	}
+	if err == nil {
 		reportReadProgress(ctx)
 	}
 	return raw, err
