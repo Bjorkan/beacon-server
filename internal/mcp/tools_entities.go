@@ -127,6 +127,9 @@ func entityTools() []*tool {
 						list = append(list, m)
 					} else if env != nil {
 						list = append(list, env.Candidates...)
+						if env.Page != nil && env.Page.Truncated {
+							scope[label+"CandidatesTruncated"] = true
+						}
 					}
 					out[label] = list
 					total += len(list)
