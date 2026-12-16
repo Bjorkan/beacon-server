@@ -16,9 +16,10 @@ import (
 // validated filters. It is not an authorization token or a database snapshot.
 // The anchor makes explicit relative time filters stable across pages.
 type continuation struct {
-	enabled bool
-	anchor  int64
-	filters []byte
+	enabled   bool
+	anchor    int64
+	filters   []byte
+	entityArg string
 }
 
 func prepareContinuation(t *tool, a args, now time.Time) (continuation, error) {
@@ -31,6 +32,12 @@ func prepareContinuation(t *tool, a args, now time.Time) (continuation, error) {
 	}
 	if !c.enabled {
 		return c, nil
+	}
+	switch t.name {
+	case "beacon_list_node_packets":
+		c.entityArg = "node"
+	case "beacon_list_observer_adverts":
+		c.entityArg = "observer"
 	}
 	filters := make(args, len(a))
 	for k, v := range a {
@@ -64,7 +71,17 @@ func prepareContinuation(t *tool, a args, now time.Time) (continuation, error) {
 		if parts[2] != c.digest(parts[3]) {
 			return c, bad
 		}
-		a["cursor"] = parts[3]
+		inner := parts[3]
+		if c.entityArg != "" {
+			id, cursor, ok := strings.Cut(inner, ":")
+			if !ok || !uuidSpec.MatchString(id) || cursor == "" {
+				return c, bad
+			}
+			// Use the original resolved identity even if its name now resolves elsewhere.
+			a[c.entityArg] = id
+			inner = cursor
+		}
+		a["cursor"] = inner
 	}
 	for _, key := range []string{"since", "until", "heardSince"} {
 		if value := a.str(key); ageSpec.MatchString(strings.ToLower(value)) {
@@ -94,6 +111,16 @@ func (c continuation) finish(env *envelope) error {
 	inner := env.Page.NextCursor
 	if inner == "" || len(inner) > 1024 {
 		return &callError{Code: codeInternal, Message: "The upstream reported more results but did not return a usable continuation. Narrow the filters or retry."}
+	}
+	if c.entityArg != "" {
+		id, _ := env.Scope[c.entityArg+"Id"].(string)
+		if !uuidSpec.MatchString(id) {
+			return &callError{Code: codeInternal, Message: "The result has no canonical entity ID for continuation."}
+		}
+		inner = id + ":" + inner
+	}
+	if len(inner) > 1024 {
+		return &callError{Code: codeInternal, Message: "The continuation exceeds the supported cursor length."}
 	}
 	env.Page.NextCursor = "v1." + strconv.FormatInt(c.anchor, 10) + "." + c.digest(inner) + "." + inner
 	return nil

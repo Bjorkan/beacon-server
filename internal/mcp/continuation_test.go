@@ -97,3 +97,20 @@ func TestChannelFiltersRejectedBeforeREST(t *testing.T) {
 		}
 	}
 }
+
+// A name is a lookup hint, not a stable paging identity.
+func TestEntityContinuationPinsResolvedUUID(t *testing.T) {
+	f := newFakeReads()
+	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"ridge"}]}`)
+	f.json("/nodes/"+nodeA+"/observations", `{"items":[{"id":1}],"hasMore":true,"nextCursor":1}`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	env, res := call(t, cs, "beacon_list_node_packets", map[string]any{"node": "ridge"})
+	if res.IsError || env.Page == nil || env.Page.NextCursor == "" {
+		t.Fatalf("first page: %+v", env)
+	}
+	before := f.count()
+	env, res = call(t, cs, "beacon_list_node_packets", map[string]any{"node": "ridge", "cursor": env.Page.NextCursor})
+	if res.IsError || env.Scope["nodeId"] != nodeA || f.count() != before+1 || f.last(t).URL.Path != "/api/v1/nodes/"+nodeA+"/observations" {
+		t.Fatalf("continuation re-resolved entity: %+v", env)
+	}
+}
