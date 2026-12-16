@@ -263,16 +263,21 @@ func (s *service) limitMiddleware(next sdk.MethodHandler) sdk.MethodHandler {
 				res, err = nil, &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: codeInternal + ": The server could not answer this request."}
 			}
 		}()
+		if extra := req.GetExtra(); extra != nil {
+			ctx = withTraceContext(ctx, extra.Header)
+		}
 		switch method {
 		case "initialize":
 			// Legacy clients require a persistent session for subscriptions. This
 			// endpoint is stateless; keep modern discover capabilities unchanged.
 			res, err := next(ctx, method, req)
-			if init, ok := res.(*sdk.InitializeResult); ok && init.Capabilities.Resources != nil {
+			if init, ok := res.(*sdk.InitializeResult); ok && init != nil && init.Capabilities != nil && init.Capabilities.Resources != nil {
 				copyResult := *init
 				resources := *init.Capabilities.Resources
 				resources.Subscribe = false
-				copyResult.Capabilities.Resources = &resources
+				capabilities := *init.Capabilities
+				capabilities.Resources = &resources
+				copyResult.Capabilities = &capabilities
 				return &copyResult, err
 			}
 			return res, err

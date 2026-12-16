@@ -72,6 +72,11 @@ func (s *service) get(ctx context.Context, path string, query url.Values) (json.
 		return nil, errInvalid("The request could not be built from these arguments.")
 	}
 	req.RemoteAddr = b.caller.addr
+	// This in-process call is part of the same request; preserve validated
+	// W3C trace context without forwarding credentials or arbitrary baggage.
+	if trace := traceFrom(ctx); trace.parent != "" {
+		req.Header.Set("Traceparent", trace.parent)
+	}
 	rec := &boundedRecorder{header: http.Header{}, limit: readMaxBytes}
 	if !s.serveRead(rec, req) {
 		return nil, &callError{Code: codeInternal, Message: "The server could not answer this request."}

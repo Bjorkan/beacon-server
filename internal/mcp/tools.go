@@ -108,6 +108,18 @@ func (t *tool) inputSchema() map[string]any {
 	required := []string{}
 	for _, a := range t.args {
 		p := map[string]any{"type": a.kind, "description": a.desc}
+		// Only public routing dimensions are eligible for HTTP headers. Never
+		// expose entity names, messages, cursors or free-form parameters here.
+		if a.kind == "string" {
+			switch a.name {
+			case "iata":
+				p["x-mcp-header"] = "Iata"
+			case "region":
+				p["x-mcp-header"] = "Region"
+			case "operation":
+				p["x-mcp-header"] = "Operation"
+			}
+		}
 		if a.kind == "object" {
 			p["additionalProperties"] = true
 		}
@@ -311,7 +323,8 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 	elapsed := time.Since(start)
 	metrics.MCPToolCalls.WithLabelValues(t.name, outcome).Inc()
 	metrics.MCPToolDuration.WithLabelValues(t.name).Observe(elapsed.Seconds())
-	slog.Info("mcp: tool call", "component", "mcp", "tool", t.name, "caller", c.name, "outcome", outcome,
+	slog.InfoContext(ctx, "mcp: tool call", "component", "mcp", "tool", t.name, "caller", c.name, "outcome", outcome,
+		"trace_id", traceFrom(ctx).id(),
 		"duration_ms", float64(elapsed)/float64(time.Millisecond))
 	return toResult(env)
 }
