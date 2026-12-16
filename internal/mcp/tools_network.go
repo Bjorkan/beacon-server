@@ -13,16 +13,50 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/MeshCore-Beacon/beacon-server/internal/iatadb"
 )
 
-var countryCode = regexp.MustCompile(`^[A-Z]{2}$`)
+var countryCode = regexp.MustCompile(`^[A-Z]{2}// Copyright 2026 Beacon Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/MeshCore-Beacon/beacon-server/internal/iatadb"
+)
+
+)
+
+func searchFold(v string) string {
+	return strings.ToLower(strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, norm.NFD.String(strings.TrimSpace(v))))
+}
 
 // rowContains reports whether any of the named string fields contains text, ignoring case.
 func rowContains(row map[string]any, text string, keys ...string) bool {
 	for _, k := range keys {
-		if v, _ := row[k].(string); v != "" && strings.Contains(strings.ToLower(v), text) {
+		if v, _ := row[k].(string); v != "" && strings.Contains(searchFold(v), text) {
 			return true
 		}
 	}
@@ -74,7 +108,7 @@ func networkTools() []*tool {
 				{name: "search", kind: "string", desc: "Only IATA codes or regions whose code, slug or name contains this text."},
 				argDetail},
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
-				country, search := strings.ToUpper(a.str("country")), strings.ToLower(a.str("search"))
+				country, search := strings.ToUpper(a.str("country")), searchFold(a.str("search"))
 				if country != "" && !countryCode.MatchString(country) {
 					return nil, errInvalid("country must be a two-letter ISO code such as CA.")
 				}
@@ -108,6 +142,11 @@ func networkTools() []*tool {
 							// The airport table ships with the server; an unknown code just has no country.
 							if e, ok := iatadb.Lookup(strings.ToUpper(code)); ok {
 								row["country"], row["continent"] = e.Country, e.Continent
+								row["geographySource"] = "airport_catalogue"
+							} else if strings.EqualFold(code, "STO") {
+								// Stockholm metropolitan code is not an individual airport.
+								row["country"], row["continent"] = "SE", "EU"
+								row["geographySource"] = "metropolitan_code"
 							}
 							if country != "" && row["country"] != country {
 								continue
@@ -131,7 +170,7 @@ func networkTools() []*tool {
 					return &envelope{Status: "not_found", Scope: scope, Summary: "No area matches. Call beacon_list_areas without filters to see them all."}, nil
 				}
 				return &envelope{Data: out, Scope: scope, Notes: notes,
-					Summary: strconv.Itoa(count(out["iatas"])) + " IATA area(s) and " + strconv.Itoa(count(out["regions"])) + " region(s). country and continent come from the airport code, not from where traffic was heard."}, nil
+					Summary: strconv.Itoa(count(out["iatas"])) + " IATA area(s) and " + strconv.Itoa(count(out["regions"])) + " region(s). country and continent describe the code's reference geography, not where traffic was heard."}, nil
 			},
 		},
 		{
@@ -160,6 +199,7 @@ func networkTools() []*tool {
 				}
 				overview, _ := out["overview"].(map[string]any)
 				summary := fmt.Sprintf("Last 24 requested rolled hours; %d hours included. Packet counts sum hourly distinct hashes; observations count each hearing. Node types use historical area associations.", int(jsonNum(overview["windowHours"])))
+				addOverviewQuality(out)
 				return &envelope{Data: out, Scope: scope, Summary: summary}, nil
 			},
 		},
@@ -169,7 +209,7 @@ func networkTools() []*tool {
 			args: with(areaArgs,
 				arg{name: "metric", kind: "string", required: true,
 					enum: []string{"nodes", "observers", "talkers", "advertisers_flood", "advertisers_direct", "clock_drift"},
-					desc: "nodes: by advert hearings (default last 7d). observers: by observations (24h). talkers: by decrypted channel messages (24h). advertisers_flood / advertisers_direct: by advert packets sent (24h). clock_drift: repeaters and room servers whose clock is off, worst first."},
+					desc: "nodes: by advert hearings (default last 7d). observers: by observations (24h). talkers: by decrypted channel messages (24h). advertisers_flood / advertisers_direct: by advert packets sent (24h). clock_drift: repeaters and room servers whose clock is off, worst first; no since filter."},
 				argSince, argLimit, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{"metric": a.str("metric")}
@@ -228,7 +268,7 @@ func networkTools() []*tool {
 			args: with(areaArgs,
 				arg{name: "by", kind: "string", required: true,
 					enum: []string{"payload_type", "node_type", "radio_preset", "scope", "hourly_observations"},
-					desc: "What to split by."},
+					desc: "What to split by. node_type and radio_preset do not accept since."},
 				argSince, argLimit, argDetail,
 				arg{name: "includeEmpty", kind: "boolean", desc: "Scope breakdown only: include scopes with no packets (default false)."},
 				arg{name: "includeHourly", kind: "boolean", desc: "Scope breakdown only: include hourly buckets (default false)."},
