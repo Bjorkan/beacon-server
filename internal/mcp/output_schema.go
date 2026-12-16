@@ -14,7 +14,7 @@ var envelopeSchema = map[string]any{
 		"summary":    map[string]any{"type": "string"},
 		"data":       map[string]any{"type": []string{"object", "array", "string", "number", "boolean"}},
 		"error":      map[string]any{"type": "object", "required": []string{"code", "message"}, "properties": map[string]any{"code": map[string]any{"type": "string"}, "message": map[string]any{"type": "string"}}},
-		"candidates": map[string]any{"type": "array", "minItems": 1},
+		"candidates": map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "object"}},
 	},
 	"required": []string{"status"},
 }
@@ -55,7 +55,7 @@ func outputSchema(name string) map[string]any {
 	switch name {
 	case "beacon_get_server_info", "beacon_list_areas", "beacon_find_entity",
 		"beacon_get_node_activity", "beacon_get_node_telemetry", "beacon_get_polling_status",
-		"beacon_get_observer", "beacon_get_observer_activity", "beacon_get_observer_telemetry",
+		"beacon_get_observer_activity", "beacon_get_observer_telemetry",
 		"beacon_diagnose_node", "beacon_compare_nodes", "beacon_compare_areas",
 		"beacon_compare_observers", "beacon_get_reception_stats", "beacon_get_route_evidence",
 		"beacon_list_area_carriers", "beacon_analyze_crossings", "beacon_repeater_reach", "beacon_get_trace":
@@ -64,6 +64,8 @@ func outputSchema(name string) map[string]any {
 		"beacon_list_latest_telemetry", "beacon_list_observer_directory", "beacon_list_observer_adverts",
 		"beacon_list_brokers", "beacon_list_channels", "beacon_search_traces":
 		properties["data"] = map[string]any{"type": "array"}
+	case "beacon_get_observer":
+		properties["data"] = obj(map[string]any{"id": str("Observer UUID")})
 	case "beacon_get_node":
 		properties["data"] = obj(map[string]any{
 			"id":   str("Node UUID"),
@@ -129,6 +131,21 @@ func outputSchema(name string) map[string]any {
 				"uniquePackets": integer("Sum of per-hour distinct hashes"),
 			}),
 		})
+	}
+	// Stable identity fields are mandatory; descriptive fields are optional.
+	var identity string
+	switch name {
+	case "beacon_get_node", "beacon_get_observer", "beacon_search_nodes", "beacon_search_observers", "beacon_search_messages":
+		identity = "id"
+	case "beacon_get_packet", "beacon_search_packets":
+		identity = "packetHash"
+	}
+	if identity != "" {
+		data := properties["data"].(map[string]any)
+		if items, ok := data["items"].(map[string]any); ok {
+			data = items
+		}
+		data["required"] = []string{identity}
 	}
 	return schema
 }

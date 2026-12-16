@@ -15,6 +15,7 @@ import (
 // Baseline: f1f30fe, immediately before the contract-hardening review.
 // Descriptions, field order and the newly added minLength for required
 // strings are deliberately excluded; all pre-existing bounds are retained.
+//
 //go:embed testdata/input_contracts.json
 var inputContractsJSON []byte
 
@@ -70,7 +71,13 @@ func TestWireInputContracts(t *testing.T) {
 				}
 			}
 		}
-		contract := map[string]any{"type": actual["type"], "additionalProperties": actual["additionalProperties"], "required": actual["required"], "properties": props}
+		// jsonschema-go can serialize a false schema as {"not":{}}.
+		// Both representations prohibit unknown arguments.
+		additional := actual["additionalProperties"]
+		if reflect.DeepEqual(additional, map[string]any{"not": map[string]any{}}) {
+			additional = false
+		}
+		contract := map[string]any{"type": actual["type"], "additionalProperties": additional, "required": actual["required"], "properties": props}
 		if !reflect.DeepEqual(contract, want) {
 			got, _ := json.Marshal(contract)
 			expected, _ := json.Marshal(want)

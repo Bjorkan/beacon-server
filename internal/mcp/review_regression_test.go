@@ -80,7 +80,7 @@ func TestOversizeCompactionRetainsPageAndCheckpoint(t *testing.T) {
 	n := len(rows)
 	env := &envelope{
 		Status: "ok", Data: rows, Summary: "50 messages.",
-		Page: &pageInfo{HasMore: true, NextCursor: "unchanged", ReturnedCount: &n},
+		Page:  &pageInfo{HasMore: true, NextCursor: "unchanged", ReturnedCount: &n},
 		Scope: map[string]any{"nextAfterId": 50},
 	}
 	res := toResult(env)
