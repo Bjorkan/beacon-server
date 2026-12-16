@@ -181,7 +181,7 @@ func TestDetailedKeepsRawFields(t *testing.T) {
 	srv := newTestServer(t, testConfig(t, nil), f)
 	env, _ := call(t, connect(t, srv.URL, ""), "beacon_get_observer", map[string]any{"observer": nodeA, "detail": "detailed"})
 	o := env.Data.(map[string]any)
-	if o["lastSeen"] != float64(1767225600000) || o["statusMetadata"] == nil {
+	if o["lastSeen"] != "2026-01-01T00:00:00Z" || o["statusMetadata"] == nil {
 		t.Errorf("detailed changed the data: %v", o)
 	}
 }
@@ -282,6 +282,7 @@ func TestBadArgumentsAreRejectedBeforeAnyRead(t *testing.T) {
 
 func TestSearchBuildsTheQueryAndPages(t *testing.T) {
 	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"},{"iata":"YUL"}]`)
 	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"a"}],"hasMore":true,"nextPageCursor":"abc"}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	cs := connect(t, srv.URL, "")
@@ -617,8 +618,8 @@ func TestForgedChoiceWithNullArgumentsDoesNotCrash(t *testing.T) {
 	f := newFakeReads()
 	srv := newTestServer(t, testConfig(t, nil), f)
 	resp, body := post(t, srv.URL, nil, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"beacon_get_node","arguments":null,"requestState":"node","inputResponses":{"choice":{"action":"accept","content":{"id":"`+nodeA+`"}}}}}`)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "not_found") {
-		t.Errorf("forged reply: %d %s", resp.StatusCode, body[:min(len(body), 200)])
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "INVALID_ARGUMENT") || f.count() != 0 {
+		t.Errorf("forged reply should reject missing original arguments without reads: %d %s", resp.StatusCode, body[:min(len(body), 200)])
 	}
 	// The server is still up.
 	if resp, _ := post(t, srv.URL, nil, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`); resp.StatusCode != http.StatusOK {
