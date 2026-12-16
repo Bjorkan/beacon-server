@@ -119,7 +119,10 @@ func TestProgressCountsOnlyCompletedReadsBeforeCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var progress []int
-	ctx = context.WithValue(ctx, toolProgressKey{}, &toolProgress{notify: func(_ context.Context, n int) { progress = append(progress, n) }})
+	ctx = context.WithValue(ctx, toolProgressKey{}, &toolProgress{notify: func(_ context.Context, n int) error {
+		progress = append(progress, n)
+		return nil
+	}})
 	reportReadProgress(ctx)
 	reportReadProgress(ctx)
 	cancel()

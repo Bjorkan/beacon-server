@@ -32,10 +32,14 @@ func newFakeReads() *fakeReads {
 }
 
 func (f *fakeReads) json(path, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.routes[path] = func(*http.Request) (int, string) { return http.StatusOK, body }
 }
 
 func (f *fakeReads) fail(path string, status int, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.routes[path] = func(*http.Request) (int, string) { return status, body }
 }
 

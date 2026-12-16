@@ -23,12 +23,13 @@ func TestAmbiguousNameAsksTheUserWhenTheClientCan(t *testing.T) {
 	f.json("/nodes/"+nodeB, `{"id":"`+nodeB+`","name":"Ridge South"}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 
-	asked := 0
-	answer := &sdk.ElicitResult{Action: "accept", Content: map[string]any{"id": nodeB}}
+	var asked atomic.Int32
+	var answer atomic.Pointer[sdk.ElicitResult]
+	answer.Store(&sdk.ElicitResult{Action: "accept", Content: map[string]any{"id": nodeB}})
 	c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, &sdk.ClientOptions{
 		ElicitationHandler: func(_ context.Context, req *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
-			asked++
-			return answer, nil
+			asked.Add(1)
+			return answer.Load(), nil
 		},
 	})
 	cs, err := c.Connect(context.Background(), &sdk.StreamableClientTransport{Endpoint: srv.URL}, nil)
@@ -38,27 +39,28 @@ func TestAmbiguousNameAsksTheUserWhenTheClientCan(t *testing.T) {
 	defer cs.Close()
 
 	env, _ := call(t, cs, "beacon_get_node", map[string]any{"node": "ridge", "onAmbiguous": "ask_user"})
-	if asked != 1 || env.Status != "ok" || env.Scope["nodeId"] != nodeB {
-		t.Fatalf("asked=%d status=%q scope=%v", asked, env.Status, env.Scope)
+	if asked.Load() != 1 || env.Status != "ok" || env.Scope["nodeId"] != nodeB {
+		t.Fatalf("asked=%d status=%q scope=%v", asked.Load(), env.Status, env.Scope)
 	}
 	// Without opt-in, return candidates even to a capable client.
-	asked = 0
+	asked.Store(0)
 	env, _ = call(t, cs, "beacon_get_node", map[string]any{"node": "ridge"})
-	if asked != 0 || env.Status != "ambiguous" || len(env.Candidates) != 2 {
-		t.Fatalf("default resolution: asked=%d env=%+v", asked, env)
+	if asked.Load() != 0 || env.Status != "ambiguous" || len(env.Candidates) != 2 {
+		t.Fatalf("default resolution: asked=%d env=%+v", asked.Load(), env)
 	}
 	// A declined question does not trigger a second elicitation.
-	asked, answer = 0, &sdk.ElicitResult{Action: "decline"}
+	asked.Store(0)
+	answer.Store(&sdk.ElicitResult{Action: "decline"})
 	env, _ = call(t, cs, "beacon_get_node", map[string]any{"node": "ridge", "onAmbiguous": "ask_user"})
-	if asked != 1 || env.Status != "ambiguous" {
-		t.Errorf("declined: asked=%d status=%q", asked, env.Status)
+	if asked.Load() != 1 || env.Status != "ambiguous" {
+		t.Errorf("declined: asked=%d status=%q", asked.Load(), env.Status)
 	}
 	// An incomplete candidate page must not be presented as a forced choice.
-	asked = 0
+	asked.Store(0)
 	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"Ridge North"},{"id":"`+nodeB+`","name":"Ridge South"}],"hasMore":true,"nextPageCursor":"more"}`)
 	env, _ = call(t, cs, "beacon_get_node", map[string]any{"node": "ridge", "onAmbiguous": "ask_user"})
-	if asked != 0 || env.Status != "ambiguous" || env.Page == nil || !env.Page.Truncated {
-		t.Fatalf("incomplete candidates: asked=%d env=%+v", asked, env)
+	if asked.Load() != 0 || env.Status != "ambiguous" || env.Page == nil || !env.Page.Truncated {
+		t.Fatalf("incomplete candidates: asked=%d env=%+v", asked.Load(), env)
 	}
 }
 
