@@ -50,36 +50,24 @@ func TestScopeBreakdownSortsBeforeLimit(t *testing.T) {
 	}
 }
 
-func TestPacketBackfillUsesObservationCheckpoint(t *testing.T) {
+func TestPacketBackfillDoesNotInventCheckpoint(t *testing.T) {
 	f := newFakeReads()
-	f.routes["/packets/backfill"] = func(r *http.Request) (int,string) {
+	f.routes["/packets/backfill"] = func(r *http.Request) (int, string) {
 		q := r.URL.Query()
-		if q.Get("limit") != "3" {
-			t.Errorf("lookahead limit: %s", q.Get("limit"))
+		if q.Get("limit") != "3" || q.Get("afterObservationId") != "10" {
+			t.Errorf("backfill query: %v", q)
 		}
-		if q.Get("afterObservationId") == "10" {
-			return 200, `[{"observationId":11,"packetHash":"a"},{"observationId":12,"packetHash":"a"},{"observationId":13,"packetHash":"b"}]`
+		return 200, `[{"packetHash":"a"},{"packetHash":"a"},{"packetHash":"b"}]`
+	}
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	env, _ := call(t, cs, "beacon_search_packets", map[string]any{"afterObservationId": 10, "limit": 2})
+	if env.Status != "ok" || env.Page == nil || env.Page.HasMore || !env.Page.Truncated || env.Page.NextCursor != "" || count(env.Data) != 2 || env.Scope["continuationAvailable"] != false || env.Scope["additionalRowsExist"] != true {
+		t.Fatalf("backfill page: %+v", env)
+	}
+	for _, v := range env.Data.([]any) {
+		if v.(map[string]any)["packetHash"] != "a" {
+			t.Fatalf("observation rows were not preserved: %+v", env.Data)
 		}
-		if q.Get("afterObservationId") == "12" {
-			return 200, `[{"observationId":13,"packetHash":"b"}]`
-		}
-		return 400, `{"error":{"message":"unexpected checkpoint"}}`
-	}
-	cs := connect(t, newTestServer(t, testConfig(t,nil), f).URL, "")
-	env, _ := call(t, cs, "beacon_search_packets", map[string]any{"afterObservationId":10,"limit":2})
-	if env.Status != "ok" || env.Page == nil || !env.Page.HasMore || (env.Page.NextAfterObservationID == nil || *env.Page.NextAfterObservationID != 12) || count(env.Data) != 2 {
-		t.Fatalf("first page: %+v", env)
-	}
-	env, _ = call(t, cs, "beacon_search_packets", map[string]any{"afterObservationId":*env.Page.NextAfterObservationID,"limit":2})
-	if env.Status != "ok" || env.Page == nil || env.Page.HasMore || (env.Page.NextAfterObservationID == nil || *env.Page.NextAfterObservationID != 13) || count(env.Data) != 1 {
-		t.Fatalf("last page: %+v", env)
-	}
-}
-
-func TestBackfillRejectsMissingObservationID(t *testing.T) {
-	_, err := backfillResult(json.RawMessage(`[{"packetHash":"a"}]`),args{"afterObservationId":10},map[string]any{})
-	if err == nil {
-		t.Fatal("a missing observation ID must not create a false checkpoint")
 	}
 }
 
@@ -190,10 +178,10 @@ func TestAreaLocalSortRefusesIncompleteCandidateSet(t *testing.T) {
 	}
 }
 
-func TestBackfillEmptyInitialCheckpointIsZero(t *testing.T) {
-	env, err := backfillResult(json.RawMessage(`[]`),args{"afterObservationId":0},map[string]any{})
-	if err != nil || env.Page == nil || env.Page.NextAfterObservationID == nil || *env.Page.NextAfterObservationID != 0 || env.Page.HasMore {
-		t.Fatalf("initial checkpoint: %+v, %v",env,err)
+func TestBackfillEmptyDoesNotInventCheckpoint(t *testing.T) {
+	env, err := backfillResult(json.RawMessage(`[]`), args{"afterObservationId": 0}, map[string]any{})
+	if err != nil || env.Page == nil || env.Page.HasMore || env.Page.Truncated || env.Page.NextCursor != "" || env.Scope["continuationAvailable"] != false || env.Scope["additionalRowsExist"] != false {
+		t.Fatalf("empty backfill: %+v, %v", env, err)
 	}
 }
 
