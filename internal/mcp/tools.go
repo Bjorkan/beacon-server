@@ -292,12 +292,12 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 	}
 	ctx, cancel := withBudget(ctx, c)
 	defer cancel()
-	raw, env, answered, err := s.applyChoice(t, req)
+	raw, env, _, err := s.applyChoice(t, req)
 	if err == nil && env == nil {
 		env, err = s.runTool(ctx, t, c, raw)
 	}
-	if err == nil && !answered {
-		if ask := s.askWhich(t, env, req); ask != nil {
+	if err == nil && raw != nil {
+		if ask := s.askWhich(t, env, req, raw); ask != nil {
 			metrics.MCPToolCalls.WithLabelValues(t.name, "asked").Inc()
 			return ask
 		}
@@ -605,6 +605,14 @@ func allTools() []*tool {
 
 const choiceKey = "choice"
 
+func isChoiceTarget(name string) bool {
+	switch name {
+	case "node", "observer", "nodeA", "nodeB", "observerA", "observerB":
+		return true
+	}
+	return false
+}
+
 // An empty elicitation capability means form support for backwards compatibility.
 func supportsFormElicitation(caps *sdk.ClientCapabilities) bool {
 	return caps != nil && caps.Elicitation != nil && (caps.Elicitation.Form != nil || caps.Elicitation.URL == nil)
@@ -623,7 +631,7 @@ func choiceArguments(a args, req *sdk.CallToolRequest) ([]byte, error) {
 
 // askWhich turns an ambiguous result into a question for the user, on clients that can show one.
 // The retry carries the answer; the server keeps no state in between.
-func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sdk.CallToolResult {
+func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest, effective json.RawMessage) *sdk.CallToolResult {
 	if s.choices == nil || env == nil || env.Status != "ambiguous" || env.choiceArg == "" || len(env.Candidates) < 2 || (env.Page != nil && (env.Page.Truncated || env.Page.HasMore)) {
 		return nil
 	}
@@ -653,7 +661,21 @@ func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sd
 	if err != nil {
 		return nil
 	}
-	token, err := s.choices.seal(t.name, env.choiceArg, canonical, ids, time.Now())
+	resolved, err := t.parse(effective)
+	if err != nil {
+		return nil
+	}
+	selections := map[string]string{}
+	for _, spec := range t.args {
+		if isChoiceTarget(spec.name) && resolved.str(spec.name) != a.str(spec.name) {
+			id := resolved.str(spec.name)
+			if !uuidSpec.MatchString(id) || spec.name == env.choiceArg {
+				return nil
+			}
+			selections[spec.name] = id
+		}
+	}
+	token, err := s.choices.sealWithSelections(t.name, env.choiceArg, canonical, ids, selections, time.Now())
 	if err != nil {
 		return nil
 	}
@@ -693,29 +715,41 @@ func (s *service) applyChoice(t *tool, req *sdk.CallToolRequest) (json.RawMessag
 	if !ok || answer == nil {
 		return nil, nil, true, errInvalid("Missing choice response. Repeat the original tool call.")
 	}
-	if answer.Action == "decline" || answer.Action == "cancel" {
-		return nil, &envelope{Status: "ambiguous", Summary: "No candidate was selected. Use return_candidates or supply a known entity ID."}, true, nil
-	}
-	id, _ := answer.Content["id"].(string)
-	if answer.Action != "accept" || !uuidSpec.MatchString(id) {
-		return nil, nil, true, errInvalid("The choice must be one of the offered entity IDs.")
-	}
 	canonical, err := choiceArguments(a, req)
 	if err != nil {
 		return nil, nil, true, err
 	}
-	target, err := s.choices.open(req.Params.RequestState, t.name, canonical, id, time.Now())
+	receipt, err := s.choices.read(req.Params.RequestState, t.name, canonical, time.Now())
 	if err != nil {
 		return nil, nil, true, errInvalid("Invalid or expired choice. Repeat the original tool call to obtain a new candidate list.")
 	}
-	for _, spec := range t.args {
-		if spec.name == target && spec.kind == "string" && len(spec.enum) == 0 {
-			a[target] = id
-			out, err := json.Marshal(a)
-			return out, nil, true, err
+	validTarget := func(target string) bool {
+		for _, spec := range t.args {
+			if spec.name == target && isChoiceTarget(target) && spec.kind == "string" {
+				return true
+			}
 		}
+		return false
 	}
-	return nil, nil, true, errInvalid("The choice no longer matches this tool. Repeat the original call.")
+	for target, id := range receipt.Selections {
+		if !validTarget(target) || !uuidSpec.MatchString(id) || target == receipt.Target {
+			return nil, nil, true, errInvalid("The choice no longer matches this tool. Repeat the original call.")
+		}
+		a[target] = id
+	}
+	if !validTarget(receipt.Target) {
+		return nil, nil, true, errInvalid("The choice no longer matches this tool. Repeat the original call.")
+	}
+	if answer.Action == "decline" || answer.Action == "cancel" {
+		return nil, &envelope{Status: "ambiguous", Scope: map[string]any{"resolvedChoices": receipt.Selections, "choiceArgument": receipt.Target}, Summary: "No candidate was selected. Use return_candidates or supply a known entity ID."}, true, nil
+	}
+	id, _ := answer.Content["id"].(string)
+	if answer.Action != "accept" || !uuidSpec.MatchString(id) || !contains(receipt.IDs, id) {
+		return nil, nil, true, errInvalid("The choice must be one of the offered entity IDs.")
+	}
+	a[receipt.Target] = id
+	out, err := json.Marshal(a)
+	return out, nil, true, err
 }
 
 // projectRows is deliberately limited to list identity fields, not path or

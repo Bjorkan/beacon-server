@@ -796,4 +796,8 @@ func TestSignedChoiceUsesPresentedIDsAndOriginalArguments(t *testing.T) {
 	if _, env, answered, err := s.applyChoice(target, req); err != nil || !answered || env == nil || env.Status != "ambiguous" {
 		t.Fatalf("declined selection: %+v %v", env, err)
 	}
+	req.Params.RequestState = "forged"
+	if _, _, _, err := s.applyChoice(target, req); err == nil {
+		t.Fatal("decline accepted an invalid receipt")
+	}
 }

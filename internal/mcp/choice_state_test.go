@@ -49,3 +49,23 @@ func TestChoiceReceiptBindsPresentedCandidates(t *testing.T) {
 		t.Fatal("receipt survived signing key rotation")
 	}
 }
+
+func TestChoiceReceiptPreservesEarlierSelections(t *testing.T) {
+	s, err := newChoiceSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	args := []byte(`{"nodeA":"ridge","nodeB":"hill"}`)
+	token, err := s.sealWithSelections("compare", "nodeB", args, []string{"third", "fourth"}, map[string]string{"nodeA": "first"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := s.read(token, "compare", args, now)
+	if err != nil || receipt.Target != "nodeB" || receipt.Selections["nodeA"] != "first" {
+		t.Fatalf("receipt: %+v, %v", receipt, err)
+	}
+	if _, err := s.read(token, "compare", args, now.Add(choiceTTL)); err == nil {
+		t.Fatal("expired receipt accepted")
+	}
+}
