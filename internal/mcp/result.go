@@ -77,6 +77,9 @@ func shape(raw json.RawMessage, detailed bool) (shaped, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var v any
+	if !json.Valid(raw) {
+		return shaped{}, &callError{Code: codeInternal, Message: "The server returned data that could not be read."}
+	}
 	if err := dec.Decode(&v); err != nil {
 		return shaped{}, &callError{Code: codeInternal, Message: "The server returned data that could not be read."}
 	}
@@ -176,6 +179,31 @@ func splitPage(v any) (items any, page *pageInfo, ok bool) {
 		p.NextCursor = ""
 	}
 	return list, p, true
+}
+
+// checkedList distinguishes an empty array from an upstream contract violation.
+// A bare null is accepted for legacy REST handlers that serialize nil slices.
+func checkedList(v any, requirePage bool) ([]any, *pageInfo, error) {
+	bad := &callError{Code: codeInternal, Message: "The server returned a malformed list or page."}
+	items, page, paged := splitPage(v)
+	if requirePage && !paged {
+		return nil, nil, bad
+	}
+	if m, ok := v.(map[string]any); ok && paged {
+		if more, exists := m["hasMore"]; exists {
+			if _, ok := more.(bool); !ok {
+				return nil, nil, bad
+			}
+		}
+	}
+	if items == nil && (page == nil || !page.HasMore) {
+		return []any{}, page, nil
+	}
+	rows, ok := items.([]any)
+	if !ok {
+		return nil, nil, bad
+	}
+	return rows, page, nil
 }
 
 // truncateList cuts an unpaged list to limit and says so.

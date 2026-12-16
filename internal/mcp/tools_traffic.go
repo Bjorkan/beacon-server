@@ -570,7 +570,10 @@ func trafficTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				_, page, _ := splitPage(sh.value)
+				_, page, err := checkedList(sh.value, true)
+				if err != nil {
+					return nil, err
+				}
 				if m, ok := sh.value.(map[string]any); ok {
 					for _, k := range []string{"hasMore", "nextPageCursor", "nextCursor"} {
 						delete(m, k)

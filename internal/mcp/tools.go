@@ -332,6 +332,10 @@ func exactInteger(v any) (int64, bool) {
 	if len(raw) > 128 || !decimalInteger.MatchString(raw) {
 		return 0, false
 	}
+	if !strings.ContainsAny(raw, ".eE") {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		return n, err == nil && n >= -(1<<53-1) && n <= 1<<53-1
+	}
 	n, ok := new(big.Rat).SetString(raw)
 	if !ok || !n.IsInt() || !n.Num().IsInt64() {
 		return 0, false
@@ -485,13 +489,22 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 	} else if env.Status != "ok" {
 		outcome = env.Status
 	}
+	res := toResult(env)
+	// Serialization can replace a successful envelope with a size/internal
+	// error. Record what the client actually received.
+	if res.IsError && env.Status != "error" {
+		var sent envelope
+		if err := json.Unmarshal(res.StructuredContent.(json.RawMessage), &sent); err == nil && sent.Error != nil {
+			outcome = sent.Error.Code
+		}
+	}
 	elapsed := time.Since(start)
 	metrics.MCPToolCalls.WithLabelValues(t.name, outcome).Inc()
 	metrics.MCPToolDuration.WithLabelValues(t.name).Observe(elapsed.Seconds())
 	slog.InfoContext(ctx, "mcp: tool call", "component", "mcp", "tool", t.name, "caller", c.name, "outcome", outcome,
 		"trace_id", traceFrom(ctx).id(),
 		"duration_ms", float64(elapsed)/float64(time.Millisecond))
-	return toResult(env)
+	return res
 }
 
 func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMessage, original ...json.RawMessage) (*envelope, error) {
@@ -556,7 +569,10 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 // read only text. An oversized answer is replaced by an error that says how to ask for less.
 func toResult(env *envelope) *sdk.CallToolResult {
 	body, err := json.Marshal(env)
-	if err != nil || len(body) > resultMaxBytes {
+	if err != nil {
+		env = &envelope{Status: "error", Error: &callError{Code: codeInternal, Message: "The server could not encode this result."}}
+		body, _ = json.Marshal(env)
+	} else if len(body) > resultMaxBytes {
 		env = &envelope{Status: "error", Error: &callError{Code: codeTooLarge,
 			Message: "The result is too large to return. Lower the limit, narrow the area or time range, or use detail=concise."}}
 		body, _ = json.Marshal(env)
@@ -715,9 +731,13 @@ func respondList(raw json.RawMessage, a args, scope map[string]any, what string)
 	if err != nil {
 		return nil, err
 	}
-	items, page, paged := splitPage(sh.value)
-	if !paged {
-		items, page = truncateList(items, a.limit())
+	rows, page, err := checkedList(sh.value, false)
+	if err != nil {
+		return nil, err
+	}
+	var items any = rows
+	if page == nil {
+		items, page = truncateList(rows, a.limit())
 	}
 	env := &envelope{Data: items, Page: page, Scope: scope}
 	n := count(items)

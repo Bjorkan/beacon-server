@@ -182,11 +182,10 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	if err != nil {
 		return nil, err
 	}
-	items, page, paged := splitPage(sh.value)
-	if !paged {
-		return nil, &callError{Code: codeInternal, Message: "Node search returned no page."}
+	rows, page, err := checkedList(sh.value, true)
+	if err != nil {
+		return nil, err
 	}
-	rows, _ := items.([]any)
 	if localSort && page.HasMore {
 		return nil, errInvalid("lastHeardInArea requires at most 50 candidates. Narrow the name, type or area; no partial ranking is returned.")
 	}

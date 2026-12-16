@@ -209,8 +209,11 @@ func moreTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				items, page, _ := splitPage(sh.value)
-				if page != nil && page.HasMore {
+				items, page, err := checkedList(sh.value, true)
+				if err != nil {
+					return nil, err
+				}
+				if page.HasMore {
 					page.NextCursor = directoryCursor(raw)
 					// Keep the upstream claim; the shared continuation guard will fail
 					// explicitly if an advertised page has no usable cursor.

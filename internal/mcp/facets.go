@@ -65,9 +65,9 @@ func (s *service) addObserverTypeFacets(ctx context.Context, env *envelope, q ur
 		env.Notes = append(env.Notes, "Observer type facets unavailable; the main search result is unchanged.")
 		return
 	}
-	items, page, paged := splitPage(sh.value)
-	rows, ok := items.([]any)
-	if !ok || !paged {
+	rows, page, err := checkedList(sh.value, true)
+	if err != nil {
+		env.Notes = append(env.Notes, "Observer type facets unavailable; the main search result is unchanged.")
 		return
 	}
 	counts := map[string]int{}
