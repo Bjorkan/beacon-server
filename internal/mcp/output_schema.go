@@ -31,7 +31,6 @@ func outputSchema(name string) map[string]any {
 	case "beacon_search_packets":
 		properties["data"] = list(map[string]any{
 			"packetHash":str("Packet identity; may repeat across observation backfill rows"),
-			"observationId":integer("Observation identity in backfill mode"),
 			"observationCount":integer("Stored hearings for this packet, not number of returned rows"),
 		})
 	case "beacon_get_network_overview":
