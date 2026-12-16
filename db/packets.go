@@ -313,7 +313,6 @@ func (s *Store) ListPacketsAfterID(ctx context.Context, afterObservationID int64
 	for _, v := range rows {
 		var lookup endpointLookup
 		item := api.PacketSummary{
-			ObservationID:    v.ObservationID,
 			PacketHash:       hex.EncodeToString(v.PacketHash),
 			PayloadType:      v.PayloadType,
 			PayloadTypeName:  api.PayloadTypeName(v.PayloadType),
