@@ -10,18 +10,21 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"slices"
 )
 
 // areaQuery works out whether a value is an IATA code or a region slug, using the server's own list.
 func areaQuery(ctx context.Context, s *service, value string) (url.Values, string, error) {
-	raw, err := s.get(ctx, "/iatas", nil)
+	raw, err := s.areaCatalogue(ctx, "/iatas")
 	if err != nil {
 		return nil, "", err
 	}
 	var rows []struct {
 		IATA string `json:"iata"`
 	}
-	_ = json.Unmarshal(raw, &rows)
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, "", err
+	}
 	code := strings.ToUpper(value)
 	for _, r := range rows {
 		if r.IATA == code {
@@ -31,20 +34,22 @@ func areaQuery(ctx context.Context, s *service, value string) (url.Values, strin
 	if len(value) > 64 || strings.ContainsAny(value, "/?#&= ") {
 		return nil, "", errInvalid("%q is not an IATA code or a region slug. Use beacon_list_areas.", value)
 	}
-	raw, err = s.get(ctx, "/regions", nil)
+	raw, err = s.areaCatalogue(ctx, "/regions")
 	if err != nil {
 		return nil, "", err
 	}
 	var regions []struct {
 		Slug string `json:"slug"`
 	}
-	_ = json.Unmarshal(raw, &regions)
+	if err := json.Unmarshal(raw, &regions); err != nil {
+		return nil, "", err
+	}
 	for _, r := range regions {
 		if strings.EqualFold(r.Slug, value) {
 			return url.Values{"region": {r.Slug}}, r.Slug, nil
 		}
 	}
-	return nil, "", &callError{Code: codeNotFound, Message: "No area matches " + quote(value) + ". Use beacon_list_areas to see the codes and regions."}
+	return nil, "", &callError{Code: codeNotFound, Reason: "UNKNOWN_AREA", Message: "No area matches " + quote(value) + ". Use beacon_list_areas to see the codes and regions."}
 }
 
 func moreTools() []*tool {
@@ -59,14 +64,24 @@ func moreTools() []*tool {
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				out := map[string]any{}
 				scope := map[string]any{}
+				var firstSet []string
 				for _, side := range []string{"areaA", "areaB"} {
 					q, label, err := areaQuery(ctx, s, a.str(side))
 					if err != nil {
 						return nil, err
 					}
-					if side == "areaB" && scope["areaA"] == label {
-						return nil, errInvalid("areaA and areaB must be distinct.")
+					codes, err := s.selectedAreaCodes(ctx, q)
+					if err != nil {
+						return nil, err
 					}
+					codes = canonicalAreaSet(codes)
+					if side == "areaB" && strings.Join(firstSet, ",") == strings.Join(codes, ",") {
+						return nil, errInvalid("areaA and areaB must select distinct IATA sets.")
+					}
+					if side == "areaA" {
+						firstSet = codes
+					}
+					scope[side+"IATAs"] = codes
 					part := map[string]any{"area": label}
 					for _, read := range [][2]string{{"overview", "/stats/overview"}, {"nodeTypes", "/stats/node-types"}} {
 						raw, err := s.get(ctx, read[1], q)
@@ -139,7 +154,7 @@ func moreTools() []*tool {
 				arg{name: "status", kind: "string", enum: []string{"online", "offline"}, desc: "Reported status."},
 				arg{name: "type", kind: "string", desc: "Observer software type."},
 				arg{name: "broker", kind: "string", desc: "MQTT broker name."},
-				arg{name: "scope", kind: "string", desc: "Transport scope name, e.g. #bc."},
+				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				arg{name: "sort", kind: "string", enum: []string{"traffic", "name"}, desc: "Order. Default traffic."},
 				argSince, argUntil, argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
@@ -159,6 +174,10 @@ func moreTools() []*tool {
 				for _, n := range []string{"name", "status", "type", "broker", "scope", "sort"} {
 					setStr(a, q, n, n)
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/observers/directory", q)
 				if err != nil {
 					return nil, err
@@ -228,6 +247,9 @@ func moreTools() []*tool {
 			args: with(areaArgs, arg{name: "name", kind: "string", desc: "A scope name, e.g. #bc, to get its details."}, argLimit, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				if name := a.str("name"); name != "" {
+					if a.has("iata") || a.has("region") {
+						return nil, errInvalid("Named scope detail is global; omit iata and region, or list scopes by area without name.")
+					}
 					if strings.ContainsAny(name, "/?") || len(name) > 64 {
 						return nil, errInvalid("%q is not a scope name.", name)
 					}
@@ -241,6 +263,10 @@ func moreTools() []*tool {
 				if err := area(a, q, scope); err != nil {
 					return nil, err
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
+				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/scopes", q)
 				if err != nil {
 					return nil, err
@@ -348,4 +374,14 @@ func applyDirectoryCursor(token string, q url.Values) error {
 	q.Set("since", parts[1])
 	q.Set("until", parts[2])
 	return nil
+}
+
+
+func canonicalAreaSet(codes []string) []string {
+	out := append([]string(nil), codes...)
+	for i := range out {
+		out[i] = strings.ToUpper(strings.TrimSpace(out[i]))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
