@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -120,6 +121,7 @@ func New(o Options) http.Handler {
 		JSONResponse:                 !s.cfg.Progress,
 		MaxRequestBodyBytes:          256 << 10,
 		PropagateRequestCancellation: true,
+		StreamKeepAlive:              15 * time.Second,
 		// The reverse proxy fronts this server, so the SDK's localhost check would only see the proxy.
 		DisableLocalhostProtection: true,
 	})

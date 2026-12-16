@@ -70,9 +70,11 @@ func (st *streams) listen(ctx context.Context, method string, req sdk.Request, n
 		}
 		// Keep only what can change live. The acknowledgment tells the client which ones were kept.
 		kept := []string{}
+		seen := map[string]bool{}
 		for _, uri := range p.Notifications.ResourceSubscriptions {
-			if st.s.watchable(uri) {
+			if st.s.watchable(uri) && !seen[uri] {
 				kept = append(kept, uri)
+				seen[uri] = true
 			}
 		}
 		p.Notifications.ResourceSubscriptions = kept
@@ -162,7 +164,7 @@ func (st *streams) run(c *hub.Client, stop <-chan struct{}) {
 			}
 			if uri := eventURI(evt); uri != "" {
 				st.mu.Lock()
-				if len(st.pending) < maxPendingURIs {
+				if st.client == c && len(st.pending) < maxPendingURIs {
 					st.pending[uri] = struct{}{}
 				}
 				st.mu.Unlock()
@@ -189,7 +191,9 @@ func (st *streams) run(c *hub.Client, stop <-chan struct{}) {
 				defer st.sending.Store(false)
 				for uri := range batch {
 					// A no-op unless some open stream watches this URI.
-					_ = st.s.server.ResourceUpdated(context.Background(), &sdk.ResourceUpdatedNotificationParams{URI: uri})
+					ctx, cancel := context.WithTimeout(context.Background(), writeStall)
+					_ = st.s.server.ResourceUpdated(ctx, &sdk.ResourceUpdatedNotificationParams{URI: uri})
+					cancel()
 				}
 			}()
 		}
@@ -260,6 +264,20 @@ func (s *service) limitMiddleware(next sdk.MethodHandler) sdk.MethodHandler {
 			}
 		}()
 		switch method {
+		case "initialize":
+			// Legacy clients require a persistent session for subscriptions. This
+			// endpoint is stateless; keep modern discover capabilities unchanged.
+			res, err := next(ctx, method, req)
+			if init, ok := res.(*sdk.InitializeResult); ok && init.Capabilities.Resources != nil {
+				copyResult := *init
+				resources := *init.Capabilities.Resources
+				resources.Subscribe = false
+				copyResult.Capabilities.Resources = &resources
+				return &copyResult, err
+			}
+			return res, err
+		case "resources/subscribe", "resources/unsubscribe":
+			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "Legacy resource subscriptions require a stateful transport; use subscriptions/listen."}
 		case "subscriptions/listen":
 			return s.streams.listen(ctx, method, req, next)
 		case "resources/read", "prompts/get", "completion/complete":
