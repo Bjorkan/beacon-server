@@ -44,9 +44,9 @@ const (
 )
 
 type readContract struct {
-	kind readKind
-	root fields
-	row  fields
+	kind   readKind
+	root   fields
+	row    fields
 	decode func(json.RawMessage) error
 }
 

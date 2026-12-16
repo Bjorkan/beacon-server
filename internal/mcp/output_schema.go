@@ -155,6 +155,19 @@ func statusBranch(status string, required []string, forbidden ...string) map[str
 	return map[string]any{"properties": properties, "required": required}
 }
 
+func resultPageSchema() map[string]any {
+	return map[string]any{
+		"allOf": []any{
+			resultModel[pageInfo](),
+			map[string]any{
+				"if":   map[string]any{"properties": map[string]any{"hasMore": map[string]any{"const": true}}},
+				"then": map[string]any{"required": []string{"nextCursor"}, "properties": map[string]any{"nextCursor": nonemptyText()}},
+				"else": map[string]any{"properties": map[string]any{"nextCursor": false}},
+			},
+		},
+	}
+}
+
 func allowsSummaryOnly(name string) bool {
 	switch name {
 	case "beacon_search_nodes", "beacon_search_observers", "beacon_search_packets", "beacon_get_network_breakdown":
@@ -176,9 +189,9 @@ func outputSchema(name string) map[string]any {
 		"reason":     nonemptyText(),
 		"data":       resultDataSchema(name),
 		"scope":      map[string]any{"type": "object"},
-		"page":       resultModel[pageInfo](),
+		"page":       resultPageSchema(),
 		"notes":      arrayResult(map[string]any{"type": "string"}),
-		"error":      map[string]any{"type": "object", "required": []string{"code", "message"}, "properties": map[string]any{"code": nonemptyText(), "message": nonemptyText()}},
+		"error":      map[string]any{"type": "object", "required": []string{"code", "message"}, "properties": map[string]any{"code": map[string]any{"enum": []string{codeInvalidArgument, codeNotFound, codeDeadlineExceeded, codeTooLarge, codeExhausted, codeUnavailable, codeInternal}}, "message": nonemptyText()}},
 		"candidates": map[string]any{"type": "array", "minItems": 1, "items": candidate},
 	}
 	branches := []any{

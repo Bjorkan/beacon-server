@@ -158,6 +158,7 @@ func TestOutputSchemasRejectContradictoryStatusesAndEmptyObjects(t *testing.T) {
 		for _, env := range []*envelope{
 			{Status: "ok", Summary: "ok", Data: map[string]any{}},
 			{Status: "ok", Summary: "ok", Error: &callError{Code: codeInternal, Message: "failed"}},
+			{Status: "error", Error: &callError{Code: "unexpected", Message: "failed"}},
 			{Status: "not_found", Summary: "not found", Data: []any{}},
 			{Status: "error", Error: &callError{Code: "", Message: "failed"}},
 			{Status: "ambiguous", Summary: "choose", Candidates: []map[string]any{{}}},
@@ -165,6 +166,22 @@ func TestOutputSchemasRejectContradictoryStatusesAndEmptyObjects(t *testing.T) {
 			if err := validateStructuredResult(validator, toResult(env)); err == nil {
 				t.Errorf("%s accepted contradictory or empty output: %+v", tool.name, env)
 			}
+		}
+	}
+}
+
+func TestPageSchemaRequiresUsableContinuation(t *testing.T) {
+	validator, err := resolveSchema(outputSchema("beacon_search_nodes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range []*pageInfo{
+		{HasMore: true},
+		{HasMore: false, NextCursor: "unexpected"},
+	} {
+		env := &envelope{Status: "ok", Summary: "Page.", Data: []any{}, Page: page}
+		if err := validateStructuredResult(validator, toResult(env)); err == nil {
+			t.Errorf("accepted unusable continuation: %+v", page)
 		}
 	}
 }
