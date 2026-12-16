@@ -67,11 +67,11 @@ func TestPacketBackfillUsesObservationCheckpoint(t *testing.T) {
 	}
 	cs := connect(t, newTestServer(t, testConfig(t,nil), f).URL, "")
 	env, _ := call(t, cs, "beacon_search_packets", map[string]any{"afterObservationId":10,"limit":2})
-	if env.Status != "ok" || env.Page == nil || !env.Page.HasMore || env.Page.NextAfterObservationID != 12 || count(env.Data) != 2 {
+	if env.Status != "ok" || env.Page == nil || !env.Page.HasMore || (env.Page.NextAfterObservationID == nil || *env.Page.NextAfterObservationID != 12) || count(env.Data) != 2 {
 		t.Fatalf("first page: %+v", env)
 	}
-	env, _ = call(t, cs, "beacon_search_packets", map[string]any{"afterObservationId":env.Page.NextAfterObservationID,"limit":2})
-	if env.Status != "ok" || env.Page == nil || env.Page.HasMore || env.Page.NextAfterObservationID != 13 || count(env.Data) != 1 {
+	env, _ = call(t, cs, "beacon_search_packets", map[string]any{"afterObservationId":*env.Page.NextAfterObservationID,"limit":2})
+	if env.Status != "ok" || env.Page == nil || env.Page.HasMore || (env.Page.NextAfterObservationID == nil || *env.Page.NextAfterObservationID != 13) || count(env.Data) != 1 {
 		t.Fatalf("last page: %+v", env)
 	}
 }
