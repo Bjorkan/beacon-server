@@ -144,7 +144,7 @@ var envelopeSchema = map[string]any{
 			"truncated": map[string]any{"type": "boolean"},
 			"returnedCount": map[string]any{"type": "integer"},
 			"totalCount": map[string]any{"type": "integer"},
-			"nextAfterObservationId": map[string]any{"type": "integer"},
+
 		}, "required": []string{"hasMore"}},
 		"candidates": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
 		"links": map[string]any{"type": "object"},
