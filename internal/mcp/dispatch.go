@@ -117,7 +117,7 @@ func decodeRead(ctx context.Context, rec *boundedRecorder) (json.RawMessage, err
 	// Never pass driver errors through the public tool boundary.
 	if strings.Contains(strings.ToLower(msg), "no rows in result set") {
 		if strings.Contains(strings.ToLower(msg), "region") {
-			return nil, &callError{Code: codeNotFound, Message: "No region matches. Use beacon_list_areas to see valid region slugs."}
+			return nil, &callError{Code: codeNotFound, Reason: "UNKNOWN_AREA", Message: "No region matches. Use beacon_list_areas to see valid region slugs."}
 		}
 		msg = "Nothing matches that identifier."
 	}
