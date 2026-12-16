@@ -256,7 +256,7 @@ func (s *service) register(t *tool) {
 	closed := false
 	s.server.AddTool(&sdk.Tool{
 		Name: t.name, Title: t.title, Description: t.desc,
-		InputSchema: t.inputSchema(), OutputSchema: envelopeSchema,
+		InputSchema: t.inputSchema(), OutputSchema: outputSchema(t.name),
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		return s.callTool(ctx, t, req), nil
@@ -348,6 +348,9 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 		normalizeToolTimes("", env.Candidates)
 	}
 	if env.Status == "ok" {
+		if a.str("scope") != "" && a.str("cursor") == "" && !a.has("afterObservationId") && !a.has("afterId") {
+			s.suggestScope(ctx, env, a.str("scope"))
+		}
 		if err := projectRows(env, a); err != nil {
 			return nil, err
 		}
