@@ -31,6 +31,7 @@ type Param struct {
 	Enum        []string `json:"enum,omitempty"`
 	Min         *float64 `json:"minimum,omitempty"`
 	Max         *float64 `json:"maximum,omitempty"`
+	UpstreamMax *float64 `json:"upstreamMaximum,omitempty"`
 }
 
 // Catalog is the reviewed list of reads MCP exposes: operation ID to path. This list, not Swagger,
