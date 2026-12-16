@@ -185,8 +185,10 @@ func truncateList(v any, limit int) (any, *pageInfo) {
 	if !ok || len(list) <= limit {
 		return v, nil
 	}
-	n, total := limit, len(list)
-	return list[:limit], &pageInfo{Truncated: true, ReturnedCount: &n, TotalCount: &total}
+	n := limit
+	// The upstream may already have capped its answer; do not imply a
+	// complete database total merely because this slice is being trimmed.
+	return list[:limit], &pageInfo{Truncated: true, ReturnedCount: &n}
 }
 
 func count(v any) int {
