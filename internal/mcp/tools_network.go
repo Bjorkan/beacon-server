@@ -56,7 +56,7 @@ func networkTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				if info, ok := sh.value.(map[string]any); !ok || len(info) == 0 {
+				if _, ok := sh.value.(map[string]any); !ok {
 					return nil, &callError{Code: codeInternal, Message: "Server info returned a missing or malformed object."}
 				}
 				names := make([]string, 0, len(s.tools))

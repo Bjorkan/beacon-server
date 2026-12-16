@@ -109,7 +109,7 @@ func decodeRead(ctx context.Context, rec *boundedRecorder) (json.RawMessage, err
 	}
 	if status >= 200 && status < 300 {
 		body := bytes.TrimSpace(rec.body.Bytes())
-		if len(body) != 0 && !json.Valid(body) {
+		if (len(body) == 0 && status != http.StatusNoContent) || (len(body) != 0 && !json.Valid(body)) {
 			return nil, &callError{Code: codeInternal, Message: "The server returned invalid JSON."}
 		}
 		return json.RawMessage(body), nil

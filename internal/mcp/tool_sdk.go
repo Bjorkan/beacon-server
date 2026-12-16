@@ -137,22 +137,37 @@ func newTool[In normalizedInput](name, title, description string, run func(conte
 // Keep the exact-number guard on the original JSON. The SDK may normalize
 // decimal integer spellings before decoding them into Go fields.
 func checkExactInput(t *tool, raw json.RawMessage) error {
+	_, err := inspectInputWire(t, raw)
+	return err
+}
+
+func inspectInputWire(t *tool, raw json.RawMessage) (wireArgs, error) {
 	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return nil
+		return nil, nil
+	}
+	needed := t.hasArg("onAmbiguous")
+	for _, p := range t.schema.Properties {
+		if p.Type == "integer" {
+			needed = true
+			break
+		}
+	}
+	if !needed {
+		return nil, nil
 	}
 	var values wireArgs
 	if err := json.Unmarshal(raw, &values); err != nil {
-		return errInvalid("Arguments must be an object.")
+		return nil, errInvalid("Arguments must be an object.")
 	}
 	for name, value := range values {
 		if property := t.schema.Properties[name]; property != nil && property.Type == "integer" {
 			n, ok := exactInteger(json.Number(value))
 			if !ok || int64(int(n)) != n {
-				return errInvalid("%s must be a whole number within the safe integer range.", name)
+				return nil, errInvalid("%s must be a whole number within the safe integer range.", name)
 			}
 		}
 	}
-	return nil
+	return values, nil
 }
 
 func callTypedTool[In normalizedInput](ctx context.Context, s *service, t *tool, req *sdk.CallToolRequest, input In, run func(context.Context, *service, In) (*envelope, error)) *sdk.CallToolResult {
@@ -165,7 +180,8 @@ func callTypedTool[In normalizedInput](ctx context.Context, s *service, t *tool,
 	}
 	ctx, cancel := withBudget(ctx, c)
 	defer cancel()
-	if err := checkExactInput(t, req.Params.Arguments); err != nil {
+	rawArgs, err := inspectInputWire(t, req.Params.Arguments)
+	if err != nil {
 		return toolError(t, err)
 	}
 	if err := input.normalize(); err != nil {
@@ -174,10 +190,9 @@ func callTypedTool[In normalizedInput](ctx context.Context, s *service, t *tool,
 	var original, effective wireArgs
 	var env *envelope
 	var continuation continuation
-	var err error
 	// Only tools using receipt/cursor state or cross-cutting list options
 	// need the canonical JSON representation. Ordinary typed calls bypass it.
-	needsWire := t.hasArg("cursor") || t.hasArg("fields") || t.hasArg("summaryOnly") || t.hasArg("scope") || t.hasArg("onAmbiguous") || req.Params.RequestState != "" || len(req.Params.InputResponses) != 0
+	needsWire := t.hasArg("cursor") || t.hasArg("fields") || t.hasArg("summaryOnly") || t.hasArg("scope") || rawArgs.str("onAmbiguous") == "ask_user" || req.Params.RequestState != "" || len(req.Params.InputResponses) != 0
 	if needsWire {
 		original, err = canonicalInput(input)
 		if err != nil {

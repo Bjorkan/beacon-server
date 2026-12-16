@@ -422,6 +422,9 @@ func trafficTools() []*tool {
 					f, _ := n.Float64()
 					return f
 				}
+				if packets, ok := finiteNumber(data["packets"]); !ok || packets < 0 {
+					return nil, &callError{Code: codeInternal, Message: "Carrier analysis returned an invalid packet count."}
+				}
 				packets := num(data["packets"])
 				carriers, _ := data["carriers"].([]any)
 				switch {
@@ -466,6 +469,9 @@ func trafficTools() []*tool {
 						data["mapAvailable"] = "Call again with map true for the links and numbered nodes."
 					}
 				}
+				if packets, ok := finiteNumber(data["crossingPackets"]); !ok || packets < 0 {
+					return nil, &callError{Code: codeInternal, Message: "Crossing analysis returned an invalid packet count."}
+				}
 				packets := int(jsonNum(data["crossingPackets"]))
 				if packets == 0 {
 					env.Summary = "No flood packet was heard on both sides in the window."
@@ -505,6 +511,9 @@ func trafficTools() []*tool {
 				}
 				if want, _ := optionalBool(a.Map); !want {
 					delete(data, "observers")
+				}
+				if packets, ok := finiteNumber(data["packets"]); !ok || packets < 0 {
+					return nil, &callError{Code: codeInternal, Message: "Reach analysis returned an invalid packet count."}
 				}
 				packets := int(jsonNum(data["packets"]))
 				areas, _ := data["areas"].([]any)

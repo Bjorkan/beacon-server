@@ -17,17 +17,17 @@ import (
 
 // envelope is what every tool returns, as structured content and as the same JSON in text.
 type envelope struct {
-	Status     string           `json:"status"` // ok, not_found, ambiguous or error
-	Summary    string           `json:"summary,omitempty"`
-	Reason     string           `json:"reason,omitempty"`
-	Scope      map[string]any   `json:"scope,omitempty"`
-	Data       any              `json:"data,omitempty"`
-	DataOmitted bool            `json:"dataOmitted,omitempty"`
-	Page       *pageInfo        `json:"page,omitempty"`
-	Candidates []map[string]any `json:"candidates,omitempty"`
-	Links      map[string]any   `json:"links,omitempty"`
-	Notes      []string         `json:"notes,omitempty"`
-	Error      *callError       `json:"error,omitempty"`
+	Status      string           `json:"status"` // ok, not_found, ambiguous or error
+	Summary     string           `json:"summary,omitempty"`
+	Reason      string           `json:"reason,omitempty"`
+	Scope       map[string]any   `json:"scope,omitempty"`
+	Data        any              `json:"data,omitempty"`
+	DataOmitted bool             `json:"dataOmitted,omitempty"`
+	Page        *pageInfo        `json:"page,omitempty"`
+	Candidates  []map[string]any `json:"candidates,omitempty"`
+	Links       map[string]any   `json:"links,omitempty"`
+	Notes       []string         `json:"notes,omitempty"`
+	Error       *callError       `json:"error,omitempty"`
 
 	// choiceArg names the argument an ambiguous result is about, so a client that can ask the user
 	// may send the choice straight back.

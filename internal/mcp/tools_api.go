@@ -110,6 +110,14 @@ func apiTools() []*tool {
 				return nil, err
 			}
 			env := &envelope{Scope: map[string]any{"operation": op.ID, "effectiveQuery": query}, Summary: op.Summary}
+			if sh.value == nil {
+				if op.ID == "iatas.border" {
+					env.Status = "not_found"
+					env.Summary = "No border is configured for this area."
+					return env, nil
+				}
+				return nil, &callError{Code: codeInternal, Message: "The operation returned no JSON data."}
+			}
 			data := sh.value
 			// A paged answer keeps its own cursor fields; only a bare list is cut here.
 			if list, page := truncateList(data, maxOperationLimit); page != nil {
