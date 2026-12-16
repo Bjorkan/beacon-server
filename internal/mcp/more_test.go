@@ -65,6 +65,7 @@ func TestCompareNodes(t *testing.T) {
 
 func TestRouteSearchInBothDirections(t *testing.T) {
 	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"}]`)
 	f.json("/routes/search", `[{"id":1}]`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	cs := connect(t, srv.URL, "")
@@ -73,7 +74,7 @@ func TestRouteSearchInBothDirections(t *testing.T) {
 		t.Fatalf("%+v", env.Error)
 	}
 	data := env.Data.(map[string]any)
-	if len(data["out"].([]any)) != 1 || len(data["in"].([]any)) != 1 || f.count() != 2 {
+	if len(data["out"].([]any)) != 1 || len(data["in"].([]any)) != 1 || f.count() != 3 {
 		t.Errorf("data %v reads %d", data, f.count())
 	}
 	if q := f.last(t).URL.Query(); q.Get("from") != "cd" || q.Get("to") != "ab" {
@@ -116,6 +117,7 @@ func TestTelemetryCanBeNarrowedToOneSensorField(t *testing.T) {
 
 func TestCatchUpUsesTheBackfillReads(t *testing.T) {
 	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"}]`)
 	f.json("/messages/backfill", `[{"id":9,"content":"hi"}]`)
 	f.json("/packets/backfill", `[{"packetHash":"aa"}]`)
 	srv := newTestServer(t, testConfig(t, nil), f)
@@ -144,6 +146,7 @@ func TestCatchUpUsesTheBackfillReads(t *testing.T) {
 
 func TestListTools(t *testing.T) {
 	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"}]`)
 	f.json("/scopes/#bc", `{"name":"#bc"}`)
 	f.json("/scopes", `["#bc","#on"]`)
 	f.json("/brokers", `[{"name":"mqtt1","connected":true}]`)
@@ -241,6 +244,7 @@ func TestPayloadTypesMatchTheServer(t *testing.T) {
 
 func TestSearchPacketsByRequestType(t *testing.T) {
 	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"SEA"}]`)
 	f.json("/packets", `{"items":[],"hasMore":false}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	if env, res := call(t, connect(t, srv.URL, ""), "beacon_search_packets", map[string]any{"iata": "SEA", "payloadType": "request"}); res.IsError {
@@ -321,6 +325,7 @@ func TestAreasCarryCountryAndCanBeFiltered(t *testing.T) {
 
 func TestAreaCarriers(t *testing.T) {
 	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"SEA","lat":47,"lon":-122},{"iata":"PAE","lat":48,"lon":-122},{"iata":"YKM","lat":46,"lon":-120}]`)
 	f.json("/routes/carriers", `{"fromIatas":["SEA","PAE"],"toIatas":["YKM"],"hours":48,"packets":40,"senders":9,"medianHops":6,"carriers":[{"hashes":["be","beef"],"packets":30,"share":0.75,"match":"exact","node":{"id":"0d96455c-692a-451a-81d2-9eccc2cd0d02","name":"Ridge"},"pathPosition":0.5}]}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	cs := connect(t, srv.URL, "")
@@ -347,6 +352,7 @@ func TestAreaCarriers(t *testing.T) {
 
 func TestAnalyzeCrossings(t *testing.T) {
 	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"SEA"},{"iata":"PAE"},{"iata":"YKM"}]`)
 	f.json("/routes/crossings", `{"sideA":["PAE","SEA"],"sideB":["YKM"],"since":1,"until":2,"crossingPackets":40,"aToB":25,"bToA":10,"unclearDirection":5,"pathsRead":90,"hopsRead":300,"hopsMatched":100,"hopsMatchedShare":0.333,"packetsWithMatchedPaths":30,"packetsWithCrossingStepSeen":20,"crossingPoints":[{"id":"0d96455c-692a-451a-81d2-9eccc2cd0d02","name":"Stacker","role":"first hop on the far side","packets":12,"share":0.6}],"lastHopsBeforeCrossing":[],"bridges":[],"repeaters":[{"id":"0d96455c-692a-451a-81d2-9eccc2cd0d02","name":"Stacker","side":"B","packets":18,"share":0.6}],"shareOf":{"crossingPoints":"packetsWithCrossingStepSeen","bridges":"packetsWithCrossingStepSeen","repeaters":"packetsWithMatchedPaths"},"map":{"nodes":[],"links":[{"from":"0d96455c-692a-451a-81d2-9eccc2cd0d02","to":"0d96455c-692a-451a-81d2-9eccc2cd0d03","packets":3,"crossing":true}]},"notes":["method","not proof that it is essential"]}`)
 	srv := newTestServer(t, testConfig(t, nil), f)
 	cs := connect(t, srv.URL, "")

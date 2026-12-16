@@ -59,3 +59,5 @@ Validation limitation: this environment still cannot resolve GitHub for cloning 
 - Bound primary-tool cursors to their tool and original filters; explicit relative timestamps are anchored to the first request. Presentation and page size can change. Invalid or missing continuation keys fail explicitly rather than silently ending the search. This is not a snapshot or authorization mechanism.
 - Normalized scope timestamps in normal tools, canonicalized validated area queries, handled empty physical regions and missing borders, rejected mutually exclusive/out-of-range channel filters before REST, corrected reverse-route effective query metadata, and rejected malformed entity IDs.
 - Added regression tests; not run against the full repository. No REST, database, generated SQL, migrations or non-MCP configuration changes.
+
+- Message backfill now looks ahead by one row and returns `scope.nextAfterId` for the last returned message ID; malformed or non-increasing IDs fail closed. This is not a commit-safe replay guarantee. Updated existing MCP test fixtures for catalogue reads and added regressions.
