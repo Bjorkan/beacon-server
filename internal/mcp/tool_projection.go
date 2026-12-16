@@ -64,6 +64,7 @@ func projectRows(env *envelope, fields string, summary bool) error {
 	}
 	if summary {
 		env.Data = nil
+		env.DataOmitted = true
 		env.Notes = append(env.Notes, "Data rows omitted at the caller's request; the summary is not necessarily a total count.")
 		if env.Page != nil && env.Page.HasMore {
 			env.Notes = append(env.Notes, "Continuing from this cursor skips the omitted rows. Repeat this page without summaryOnly to retrieve them.")

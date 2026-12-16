@@ -121,29 +121,20 @@ func trafficTools() []*tool {
 					if ferr != nil {
 						return nil, ferr
 					}
-					var page struct {
-						Items   []map[string]any `json:"items"`
-						HasMore bool             `json:"hasMore"`
-					}
-					if err := json.Unmarshal(found, &page); err != nil {
-						return nil, &callError{Code: codeInternal, Message: "Packet search returned invalid data."}
-					}
-					if page.HasMore && len(page.Items) == 0 {
-						return nil, &callError{Code: codeInternal, Message: "Packet search returned no candidates despite reporting more results."}
+					items, more, ferr := decodePacketCandidates(found, hash)
+					if ferr != nil {
+						return nil, ferr
 					}
 					switch {
-					case len(page.Items) == 0:
+					case len(items) == 0:
 						return &envelope{Status: "not_found", Summary: "No packet has a hash starting with " + quote(hash) + "."}, nil
-					case len(page.Items) == 1 && !page.HasMore:
-						full, _ := page.Items[0]["packetHash"].(string)
-						if !hexSpec.MatchString(full) {
-							return nil, err
-						}
+					case len(items) == 1 && !more:
+						full, _ := items[0]["packetHash"].(string)
 						hash = strings.ToLower(full)
 						raw, err = s.get(ctx, "/packets/"+hash, nil)
 					default:
 						candidates := []map[string]any{}
-						for i, item := range page.Items {
+						for i, item := range items {
 							if i == maxCandidates {
 								break
 							}
@@ -151,7 +142,7 @@ func trafficTools() []*tool {
 						}
 						env := &envelope{Status: "ambiguous", Candidates: candidates,
 							Summary: "Several packets start with " + quote(hash) + ". Call again with one full packetHash."}
-						if page.HasMore || len(page.Items) > maxCandidates {
+						if more || len(items) > maxCandidates {
 							n := len(candidates)
 							env.Page = &pageInfo{Truncated: true, ReturnedCount: &n}
 							env.Notes = append(env.Notes, "Candidate list is incomplete; narrow the hash prefix.")
@@ -166,10 +157,12 @@ func trafficTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				env := &envelope{Data: sh.value, Scope: map[string]any{"packetHash": hash}, Links: s.packetLinks(hash), Summary: "Packet detail."}
-				if sh.userText {
-					env.Notes = append(env.Notes, untrustedNote)
+				data, ok := sh.value.(map[string]any)
+				if actual, _ := data["packetHash"].(string); !ok || !strings.EqualFold(actual, hash) {
+					return nil, &callError{Code: codeInternal, Message: "Packet detail returned a missing or mismatched identity."}
 				}
+				env := &envelope{Data: data, Scope: map[string]any{"packetHash": hash}, Links: s.packetLinks(hash), Summary: "Packet detail."}
+				env.Notes = sh.appendNotes(env.Notes)
 				if m, ok := sh.value.(map[string]any); ok {
 					if list, ok := m["observations"].([]any); ok {
 						if max := valueOr(a.ObservationLimit, 20); len(list) > max {
@@ -646,9 +639,9 @@ func analysisEnvelope(raw json.RawMessage, scope map[string]any) (*envelope, map
 	if err != nil {
 		return nil, nil, err
 	}
-	data, _ := sh.value.(map[string]any)
-	if data == nil {
-		data = map[string]any{}
+	data, ok := sh.value.(map[string]any)
+	if !ok || len(data) == 0 {
+		return nil, nil, &callError{Code: codeInternal, Message: "Analysis returned a missing or malformed object."}
 	}
 	env := &envelope{Data: data, Scope: scope}
 	if notes, ok := data["notes"].([]any); ok {
@@ -661,4 +654,31 @@ func analysisEnvelope(raw json.RawMessage, scope map[string]any) (*envelope, map
 	delete(data, "notes")
 	env.Notes = append(env.Notes, untrustedNote)
 	return env, data, nil
+}
+
+// decodePacketCandidates checks the actual page before treating it as an empty
+// or unique match. Never resolve a malformed or unrelated hash.
+func decodePacketCandidates(raw json.RawMessage, prefix string) ([]map[string]any, bool, error) {
+	bad := &callError{Code: codeInternal, Message: "Packet search returned a malformed candidate page."}
+	var decoded map[string]any
+	if err := decodeArguments(raw, &decoded); err != nil {
+		return nil, false, bad
+	}
+	rows, page, err := checkedList(decoded, true)
+	if err != nil || (page.HasMore && len(rows) == 0) {
+		return nil, false, bad
+	}
+	items := make([]map[string]any, 0, len(rows))
+	seen := map[string]bool{}
+	for _, value := range rows {
+		row, ok := value.(map[string]any)
+		hash, _ := row["packetHash"].(string)
+		hash = strings.ToLower(hash)
+		if !ok || len(hash) < 8 || len(hash) > 64 || len(hash)%2 != 0 || !hexSpec.MatchString(hash) || !strings.HasPrefix(hash, prefix) || seen[hash] {
+			return nil, false, bad
+		}
+		seen[hash] = true
+		items = append(items, row)
+	}
+	return items, page.HasMore, nil
 }

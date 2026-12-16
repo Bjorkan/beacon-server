@@ -108,7 +108,11 @@ func decodeRead(ctx context.Context, rec *boundedRecorder) (json.RawMessage, err
 		return nil, &callError{Code: codeTooLarge, Message: "The result is too large. Narrow the area or time range, or lower the limit."}
 	}
 	if status >= 200 && status < 300 {
-		return json.RawMessage(bytes.TrimSpace(rec.body.Bytes())), nil
+		body := bytes.TrimSpace(rec.body.Bytes())
+		if len(body) != 0 && !json.Valid(body) {
+			return nil, &callError{Code: codeInternal, Message: "The server returned invalid JSON."}
+		}
+		return json.RawMessage(body), nil
 	}
 	var upstream struct {
 		Error struct {
@@ -124,19 +128,18 @@ func decodeRead(ctx context.Context, rec *boundedRecorder) (json.RawMessage, err
 		if (status == http.StatusBadRequest || status == http.StatusNotFound) && strings.Contains(strings.ToLower(msg), "region") {
 			return nil, &callError{Code: codeNotFound, Reason: "UNKNOWN_AREA", Message: "No region matches. Use beacon_list_areas to see valid region slugs."}
 		}
-		msg = "Nothing matches that identifier."
 	}
 	switch {
 	case status == http.StatusNotFound:
-		return nil, &callError{Code: codeNotFound, Message: orDefault(msg, "Nothing matches that identifier.")}
+		return nil, &callError{Code: codeNotFound, Message: "Nothing matches that identifier."}
 	case status == http.StatusBadRequest || status == http.StatusUnprocessableEntity:
-		return nil, &callError{Code: codeInvalidArgument, Message: orDefault(msg, "The server rejected these arguments.")}
+		return nil, &callError{Code: codeInvalidArgument, Message: "The server rejected these arguments. Check the tool parameters and supported ranges."}
 	case status == http.StatusTooManyRequests:
 		return nil, &callError{Code: codeExhausted, Message: "Request rate limit exceeded. Retry later.", RetryAfter: retry}
 	case status == http.StatusServiceUnavailable && (upstream.Error.Code == "deadline_exceeded" || ctx.Err() != nil):
-		return nil, &callError{Code: codeDeadlineExceeded, Message: orDefault(msg, "This took too long. Ask for a shorter time range or a smaller area."), RetryAfter: retry}
+		return nil, &callError{Code: codeDeadlineExceeded, Message: "This took too long. Ask for a shorter time range or a smaller area.", RetryAfter: retry}
 	case status == http.StatusServiceUnavailable:
-		return nil, &callError{Code: codeUnavailable, Message: orDefault(msg, "This data is not available right now. Retry later."), RetryAfter: retry}
+		return nil, &callError{Code: codeUnavailable, Message: "This data is not available right now. Retry later.", RetryAfter: retry}
 	}
 	// Other failures can carry internals; say nothing specific.
 	return nil, &callError{Code: codeInternal, Message: "The server could not answer this request."}

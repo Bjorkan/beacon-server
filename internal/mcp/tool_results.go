@@ -76,7 +76,11 @@ func respondOne(raw json.RawMessage, detailed bool, scope map[string]any, summar
 	if err != nil {
 		return nil, err
 	}
-	env := &envelope{Data: sh.value, Scope: scope, Summary: summary}
+	data, ok := sh.value.(map[string]any)
+	if !ok || len(data) == 0 {
+		return nil, &callError{Code: codeInternal, Message: "The server returned a missing or malformed object."}
+	}
+	env := &envelope{Data: data, Scope: scope, Summary: summary}
 	env.Notes = sh.appendNotes(env.Notes)
 	return env, nil
 }

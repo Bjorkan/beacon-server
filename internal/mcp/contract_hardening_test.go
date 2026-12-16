@@ -122,8 +122,11 @@ func TestAllToolSchemasResolveAndRejectWrongOutput(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s output schema: %v", tool.name, err)
 		}
-		if err := validateStructuredResult(validator, toResult(&envelope{Status: "ok"})); err != nil {
+		if err := validateStructuredResult(validator, toResult(&envelope{Status: "not_found", Summary: "No match."})); err != nil {
 			t.Errorf("%s valid result: %v", tool.name, err)
+		}
+		if err := validateStructuredResult(validator, toResult(&envelope{Status: "ok"})); err == nil {
+			t.Errorf("%s accepted a successful result without data", tool.name)
 		}
 		if err := validateStructuredResult(validator, toResult(&envelope{Status: "bogus"})); err == nil {
 			t.Errorf("%s accepted an invalid output status", tool.name)

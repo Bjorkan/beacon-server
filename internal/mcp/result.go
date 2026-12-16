@@ -19,6 +19,7 @@ type envelope struct {
 	Reason     string           `json:"reason,omitempty"`
 	Scope      map[string]any   `json:"scope,omitempty"`
 	Data       any              `json:"data,omitempty"`
+	DataOmitted bool            `json:"dataOmitted,omitempty"`
 	Page       *pageInfo        `json:"page,omitempty"`
 	Candidates []map[string]any `json:"candidates,omitempty"`
 	Links      map[string]any   `json:"links,omitempty"`

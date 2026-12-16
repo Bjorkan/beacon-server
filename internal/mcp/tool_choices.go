@@ -143,7 +143,7 @@ func (s *service) applyChoice(t *tool, req *sdk.CallToolRequest, a wireArgs) (*e
 		return nil, errInvalid("The choice no longer matches this tool. Repeat the original call.")
 	}
 	if answer.Action == "decline" || answer.Action == "cancel" {
-		return &envelope{Status: "ambiguous", Scope: map[string]any{"resolvedChoices": receipt.Selections, "choiceArgument": receipt.Target}, Summary: "No candidate was selected. Use return_candidates or supply a known entity ID."}, nil
+		return &envelope{Status: "ambiguous", Reason: "CHOICE_DECLINED", Scope: map[string]any{"resolvedChoices": receipt.Selections, "choiceArgument": receipt.Target}, Summary: "No candidate was selected. Use return_candidates or supply a known entity ID."}, nil
 	}
 	id, _ := answer.Content["id"].(string)
 	if answer.Action != "accept" || !uuidSpec.MatchString(id) || !contains(receipt.IDs, id) {

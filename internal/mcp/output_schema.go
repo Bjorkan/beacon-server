@@ -8,9 +8,21 @@ import "maps"
 // envelopeSchema is the output schema every tool shares. It is kept small because clients send every
 // tool definition with each model request; the fields are described once, in the server instructions.
 var envelopeSchema = map[string]any{
-	"type":       "object",
-	"properties": map[string]any{"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}}},
-	"required":   []string{"status"},
+	"type": "object",
+	"properties": map[string]any{
+		"status":     map[string]any{"enum": []string{"ok", "not_found", "ambiguous", "error"}},
+		"summary":    map[string]any{"type": "string"},
+		"data":       map[string]any{"type": []string{"object", "array", "string", "number", "boolean"}},
+		"error":      map[string]any{"type": "object", "required": []string{"code", "message"}},
+		"candidates": map[string]any{"type": "array", "minItems": 1},
+	},
+	"required": []string{"status"},
+}
+
+// Each status has a distinct contract. Successful data omission is explicit
+// and is only allowed on tools which advertise summaryOnly.
+func statusBranch(status string, required ...string) map[string]any {
+	return map[string]any{"properties": map[string]any{"status": map[string]any{"const": status}}, "required": required}
 }
 
 // Keep the shared envelope and specialize only stable fields. Optional fields
@@ -19,6 +31,21 @@ func outputSchema(name string) map[string]any {
 	schema := maps.Clone(envelopeSchema)
 	properties := maps.Clone(envelopeSchema["properties"].(map[string]any))
 	schema["properties"] = properties
+	branches := []any{
+		statusBranch("ok", "data"),
+		statusBranch("not_found", "summary"),
+		statusBranch("ambiguous", "summary", "candidates"),
+		statusBranch("error", "error"),
+	}
+	declined := statusBranch("ambiguous", "summary", "reason")
+	declined["properties"].(map[string]any)["reason"] = map[string]any{"const": "CHOICE_DECLINED"}
+	branches = append(branches, declined)
+	switch name {
+	case "beacon_search_nodes", "beacon_search_observers", "beacon_search_packets", "beacon_get_network_breakdown":
+		properties["dataOmitted"] = map[string]any{"const": true}
+		branches = append(branches, statusBranch("ok", "summary", "dataOmitted"))
+	}
+	schema["anyOf"] = branches
 	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
 	integer := func(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
 	obj := func(props map[string]any) map[string]any {
