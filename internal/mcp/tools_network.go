@@ -5,6 +5,9 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -140,6 +143,9 @@ func networkTools() []*tool {
 				if err := area(a, q, scope); err != nil {
 					return nil, err
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
 				out := map[string]any{}
 				for _, part := range [][2]string{{"overview", "/stats/overview"}, {"nodeTypes", "/stats/node-types"}, {"payloadTypes", "/stats/payload-breakdown"}} {
 					raw, err := s.get(ctx, part[1], q)
@@ -152,8 +158,9 @@ func networkTools() []*tool {
 					}
 					out[part[0]] = sh.value
 				}
-				return &envelope{Data: out, Scope: scope,
-					Summary: "Last 24 rolled hours. Packets are distinct transmissions; observations count every time an observer heard one."}, nil
+				overview, _ := out["overview"].(map[string]any)
+				summary := fmt.Sprintf("Last 24 requested rolled hours; %d hours included. Packet counts sum hourly distinct hashes; observations count each hearing. Node types use historical area associations.", int(jsonNum(overview["windowHours"])))
+				return &envelope{Data: out, Scope: scope, Summary: summary}, nil
 			},
 		},
 		{
@@ -187,6 +194,9 @@ func networkTools() []*tool {
 				} else if a.has("since") {
 					return nil, errInvalid("clock_drift takes no time window.")
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
 				raw, err := s.get(ctx, path, q)
 				if err != nil {
 					return nil, err
@@ -219,13 +229,19 @@ func networkTools() []*tool {
 				arg{name: "by", kind: "string", required: true,
 					enum: []string{"payload_type", "node_type", "radio_preset", "scope", "hourly_observations"},
 					desc: "What to split by."},
-				argSince, argLimit, argDetail),
+				argSince, argLimit, argDetail,
+				arg{name: "includeEmpty", kind: "boolean", desc: "Scope breakdown only: include scopes with no packets (default false)."},
+				arg{name: "includeHourly", kind: "boolean", desc: "Scope breakdown only: include hourly buckets (default false)."},
+				arg{name: "sort", kind: "string", enum: []string{"packetCount", "name"}, desc: "Scope breakdown only: descending packet count (default) or name."}),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{}, map[string]any{"by": a.str("by")}
 				if err := area(a, q, scope); err != nil {
 					return nil, err
 				}
 				by := a.str("by")
+				if by != "scope" && (a.has("includeEmpty") || a.has("includeHourly") || a.has("sort")) {
+					return nil, errInvalid("includeEmpty, includeHourly and sort are for scope breakdown only.")
+				}
 				path := map[string]string{
 					"payload_type": "/stats/payload-breakdown", "node_type": "/stats/node-types", "radio_preset": "/stats/radio-presets",
 					"scope": "/stats/scopes", "hourly_observations": "/stats/observations",
@@ -237,12 +253,18 @@ func networkTools() []*tool {
 				} else if err := window(a, q, scope, 0, false); err != nil {
 					return nil, err
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
 				raw, err := s.get(ctx, path, q)
 				if err != nil {
 					return nil, err
 				}
 				if !a.has("limit") {
 					a["limit"] = maxLimit
+				}
+				if by == "scope" {
+					return scopeBreakdown(raw, a, scope)
 				}
 				return respondList(raw, a, scope, "row(s)")
 			},
@@ -289,9 +311,72 @@ func statWindow(ctx context.Context, s *service, a args, path, summary string) (
 	if err := window(a, q, scope, 24*time.Hour, true); err != nil {
 		return nil, err
 	}
-	raw, err := s.get(ctx, path, q)
+	if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
+				raw, err := s.get(ctx, path, q)
 	if err != nil {
 		return nil, err
 	}
-	return respondOne(raw, a, scope, summary)
+	env, err := respondOne(raw, a, scope, summary)
+	if err != nil {
+		return nil, err
+	}
+	if path == "/stats/series" {
+		addSeriesCoverage(env)
+	}
+	return env, nil
+}
+
+
+// scopeBreakdown prioritizes traffic before limiting the result; inventory mode can retain empty scopes.
+func scopeBreakdown(raw []byte, a args, scope map[string]any) (*envelope, error) {
+	sh, err := shape(raw, a.detailed())
+	if err != nil {
+		return nil, err
+	}
+	rows, _ := sh.value.([]any)
+	empty, _ := a.boolean("includeEmpty")
+	hourly, _ := a.boolean("includeHourly")
+	order := a.str("sort")
+	if order == "" {
+		order = "packetCount"
+	}
+	kept := make([]any, 0, len(rows))
+	for _, v := range rows {
+		row, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		if n, ok := row["packetCount"].(json.Number); ok && !empty && jsonNum(n) == 0 {
+			continue
+		}
+		if !hourly {
+			delete(row, "hourly")
+		}
+		kept = append(kept, row)
+	}
+	sort.SliceStable(kept, func(i, j int) bool {
+		x, y := kept[i].(map[string]any), kept[j].(map[string]any)
+		if order == "packetCount" && jsonNum(x["packetCount"]) != jsonNum(y["packetCount"]) {
+			return jsonNum(x["packetCount"]) > jsonNum(y["packetCount"])
+		}
+		xn, _ := x["name"].(string)
+		yn, _ := y["name"].(string)
+		return xn < yn
+	})
+	data, page := truncateList(kept, a.limit())
+	n, total := count(data), len(kept)
+	if page == nil {
+		page = &pageInfo{ReturnedCount: &n, TotalCount: &total}
+	}
+	scope["includeEmpty"], scope["includeHourly"], scope["sort"], scope["limit"] = empty, hourly, order, a.limit()
+	env := &envelope{Data: data, Page: page, Scope: scope, Summary: fmt.Sprintf("%d scope(s) of %d matching scopes. Packet counts are observed traffic, not geographic coverage.", n, total)}
+	if page.Truncated {
+		env.Summary += " Result truncated; increase the limit or narrow the area."
+	}
+	if sh.userText {
+		env.Notes = []string{untrustedNote}
+	}
+	return env, nil
 }
