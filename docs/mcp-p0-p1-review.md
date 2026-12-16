@@ -11,7 +11,7 @@ This draft tracks all 21 P0/P1 items in the December 2026 Beacon MCP usability r
 | P0-05 | Implemented disabled capability fix, unverified | Conditional subscription handlers and disabled/no-hub initialize regression. Modern enabled subscription notifications, filtering, disconnect and legacy stateless behavior remain to be tested. |
 | P0-06 | Implemented observed error translation, unverified | Region REST filters preserve HTTP 400 without driver details; MCP catalogue validation gives actionable not_found. Audit remaining upstream error paths. |
 | P1-01 | Implemented, unverified | Scope breakdown orders traffic before truncation, optional empty and hourly rows, known inventory total. |
-| P1-02 | Implemented, unverified | Explicit ask_user opt-in, re-resolve and check echoed choices, shared time/read budget, incomplete candidate sets do not auto-resolve. Test actual MRTR wire flow, stale candidates, and named options. |
+| P1-02 | Implemented, unverified | Explicit ask_user opt-in, signed stateless receipt binds tool, original validated arguments and exactly the offered candidate IDs. Receipts expire after ten minutes and on process restart; no extra fuzzy lookup on accepted selection. Incomplete candidate sets do not auto-resolve. Isolated signer tests pass; full MCP integration, wire flow and named options remain unverified. |
 | P1-03 | Partial | HTTP retryAfterSeconds, normalized errors, effective request/concurrency limits and domain reasons. Full error classification and retry interoperability audit remains. |
 | P1-04 | Partial | Channel schema matches filters; effective raw-operation limits; precedence, route mode restrictions and global scope-detail limitations documented/validated. Remaining cross-parameter and format constraints. |
 | P1-05 | Partial | Effective query metadata on primary lists, raw operations, stats, route evidence and observer directory. Backfill/route lookahead distinguished from public limit. Audit remaining methods and server-implied defaults. |
@@ -29,7 +29,7 @@ This draft tracks all 21 P0/P1 items in the December 2026 Beacon MCP usability r
 ## Compatibility and operational limits
 
 - New optional MCP config key: `progress: true` under `mcp`. Default false retains JSON-only responses. Enabling switches streamable HTTP to SSE.
-- Default ambiguity handling returns candidates. Interactive clients can use `onAmbiguous: "ask_user"`.
+- Default ambiguity handling returns candidates. Interactive clients can use `onAmbiguous: "ask_user"`. Clients must echo the signed requestState and original arguments. A receipt is valid for ten minutes on the issuing process; after a restart or if routed to another instance, repeat the original call.
 - Normal tool timestamps are ISO 8601 UTC even in detailed mode. The raw `beacon_call_operation` fallback keeps epoch-ms.
 - Scope breakdown defaults to active scopes; `includeEmpty: true` restores inventory rows and `includeHourly: true` includes hourly detail.
 - Physical node search means the last advertised coordinates are inside configured borders, not independent GPS verification. Unknown positions are excluded and counted, never classified as outside. The existing read budget is retained; larger border unions must be split. For relative hearing cutoffs across pages, pass a fixed ISO timestamp and reuse all filters.
@@ -46,4 +46,11 @@ This draft tracks all 21 P0/P1 items in the December 2026 Beacon MCP usability r
 - Run database-backed backfill concurrency tests and actual MCP wire tests for subscriptions (enabled and legacy included), MRTR, cache hints, progress/cancellation and older clients.
 - Finish remaining items above or explicitly split them into follow-up PRs. Consider scalable SQL-backed physical searches and area-local sorting separately rather than presenting a bounded scan as full database coverage.
 
-Validation limitation: this environment still cannot resolve GitHub for cloning and only has Go 1.23.2. The GitHub integration was used to read and update source. Regression tests and fixtures were added but no repository build, gofmt, tests, or sqlc generation were executed locally. This PR must remain draft until validated.
+## Third-pass validation
+
+- Ran standalone standard-library Go tests under Go 1.23.2 for the exact choice_state.go and choice_state_test.go files. Accepted offered candidates; rejected changed tool/arguments, unoffered IDs, expired, tampered and unsigned receipts and receipts signed by a different key. Also passed with the race detector.
+- Ran an isolated helper harness against the actual agent_contracts.go and result.go source with mocked service/REST transport and caller argument helpers. Area validation and per-call catalogue reuse, backfill lookahead/empty/malformed/out-of-order pages, daily rollups, weighted signal averages, observer-hours, timestamps/cursors and relative-age overflow checks passed with the race detector.
+- Ran gofmt on these four source/test files and checked Git blob hashes against the branch. This does not establish that all changed Go files are formatted.
+- Added a repository test for applying a signed choice via SDK request types, but it has not been run in the full repository.
+
+Validation limitation: this environment still cannot resolve GitHub for cloning and only has Go 1.23.2. The GitHub integration was used to read and update source. The isolated tests are not a full Beacon build or integration test. Full-repository gofmt, sqlc generation, Go tests, PostgreSQL and protocol checks remain required. This PR must remain draft until validated.
