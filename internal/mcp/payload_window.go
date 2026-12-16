@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// pinPayloadWindow uses the actual overview bounds, in either shaped timestamp
-// format. A missing or malformed bound must not fall back to another window.
-func pinPayloadWindow(q url.Values, overview map[string]any) error {
+// pinPayloadStart validates the actual overview bounds and pins only the
+// supported lower bound. The existing REST breakdown has no until parameter.
+func pinPayloadStart(q url.Values, overview map[string]any) error {
 	parse := func(value any) (int64, bool) {
 		switch v := value.(type) {
 		case json.Number:
@@ -32,6 +32,5 @@ func pinPayloadWindow(q url.Values, overview map[string]any) error {
 		return &callError{Code: codeInternal, Message: "The overview did not supply valid UTC hour boundaries; the payload breakdown cannot be aligned."}
 	}
 	q.Set("since", strconv.FormatInt(since, 10))
-	q.Set("until", strconv.FormatInt(until, 10))
 	return nil
 }
