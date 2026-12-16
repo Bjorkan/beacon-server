@@ -157,6 +157,24 @@ func (cr *CachedReader) GetStatsPayloadBreakdown(ctx context.Context, iatas []st
 	}, cr.sinceKey(since))
 }
 
+// GetStatsPayloadBreakdownWindow caches bounded rollups separately from the
+// existing unbounded breakdown and from other end times.
+func (cr *CachedReader) GetStatsPayloadBreakdownWindow(ctx context.Context, iatas []string, since, until time.Time) ([]api.PayloadBreakdownItem, error) {
+	if until.IsZero() {
+		return cr.GetStatsPayloadBreakdown(ctx, iatas, since)
+	}
+	reader, ok := cr.inner.(api.PayloadBreakdownWindowReader)
+	if !ok {
+		return nil, fmt.Errorf("bounded payload breakdown is not supported by this reader")
+	}
+	if since.IsZero() {
+		since = until.UTC().Truncate(time.Hour).Add(-24 * time.Hour)
+	}
+	return cachedRollup(ctx, cr, keyStatsBreakdownPrefix, iatas, func(ctx context.Context) ([]api.PayloadBreakdownItem, error) {
+		return reader.GetStatsPayloadBreakdownWindow(ctx, iatas, since, until)
+	}, cr.sinceKey(since), "until", hourKey(until))
+}
+
 // GetStatsTopNodes implements [api.Reader].
 func (cr *CachedReader) GetStatsTopNodes(ctx context.Context, iatas []string, since time.Time, limit int32) ([]api.TopNode, error) {
 	return cachedRollup(ctx, cr, keyStatsTopNodesPrefix, iatas, func(ctx context.Context) ([]api.TopNode, error) {
