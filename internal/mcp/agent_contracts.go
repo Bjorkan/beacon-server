@@ -156,10 +156,35 @@ func addSeriesCoverage(env *envelope) {
 	data["coverage"] = map[string]any{
 		"status": status, "requestedHours": len(hours), "completeHours": complete,
 		"partialHours": partial, "missingHours": missing,
+		"countType": "sum_of_hourly_distinct_hashes",
+		"effectiveSince": data["since"], "effectiveUntil": data["until"],
 	}
 	addSignalAverages(data["summary"])
+	if summary, ok := data["summary"].(map[string]any); ok {
+		observerHours := float64(0)
+		for _, v := range hours {
+			row, _ := v.(map[string]any)
+			if row["status"] == "complete" {
+				values, _ := row["values"].(map[string]any)
+				observerHours += jsonNum(values["activeObservers"])
+			}
+		}
+		summary["observerHours"] = observerHours
+		if observerHours > 0 {
+			summary["observationsPerObserverHour"] = jsonNum(summary["observations"]) / observerHours
+		} else {
+			summary["observationsPerObserverHour"] = nil
+		}
+		if packets := jsonNum(summary["uniquePackets"]); packets > 0 {
+			summary["observationsPerHourlyDistinctPacket"] = jsonNum(summary["observations"]) / packets
+		} else {
+			summary["observationsPerHourlyDistinctPacket"] = nil
+		}
+	}
 	for _, hour := range hours {
-		addSignalAverages(hour)
+		if row, ok := hour.(map[string]any); ok {
+			addSignalAverages(row["values"])
+		}
 	}
 	env.Summary = fmt.Sprintf("Hourly activity: %d complete, %d partial and %d missing hours. Missing hours are not zero-traffic hours. Packet counts sum hourly distinct hashes.", complete, partial, missing)
 }
@@ -204,6 +229,10 @@ func addOverviewQuality(data map[string]any) {
 		"payloadCountType": "observations",
 		"nodeAreaMatch": "historically_heard",
 		"coverageKind": "temporal_rollup_not_radio_coverage",
+		"overviewWindow": map[string]any{"since": overview["since"], "until": overview["until"]},
+		"payloadWindow": map[string]any{"since": overview["since"], "until": nil, "endPolicy": "latest_available_rollups"},
+		"nodeTypeWindow": "historical_association_no_time_filter",
+		"sharedSnapshot": false,
 	}
 	if rows, ok := data["payloadTypes"].([]any); ok {
 		total := float64(0)
