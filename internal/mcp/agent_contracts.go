@@ -80,7 +80,8 @@ func (s *service) validateAreaQuery(ctx context.Context, q url.Values) error {
 			return err
 		}
 		var rows []struct {
-			Slug string `json:"slug"`
+			Slug  string   `json:"slug"`
+			IATAs []string `json:"iatas"`
 		}
 		if err := json.Unmarshal(raw, &rows); err != nil {
 			return err
@@ -88,7 +89,7 @@ func (s *service) validateAreaQuery(ctx context.Context, q url.Values) error {
 		for _, row := range rows {
 			if strings.EqualFold(row.Slug, region) {
 				q.Set("region", row.Slug)
-				return nil
+				return checkRegionContinuation(ctx, row.IATAs)
 			}
 		}
 		return &callError{Code: codeNotFound, Reason: "UNKNOWN_AREA", Message: "No region matches " + quote(region) + ". Use beacon_list_areas."}

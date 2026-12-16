@@ -4,6 +4,7 @@
 package mcp
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,10 +17,36 @@ import (
 // validated filters. It is not an authorization token or a database snapshot.
 // The anchor makes explicit relative time filters stable across pages.
 type continuation struct {
-	enabled   bool
-	anchor    int64
-	filters   []byte
-	entityArg string
+	enabled           bool
+	anchor            int64
+	filters           []byte
+	entityArg         string
+	region            bool
+	regionFingerprint string
+}
+
+type continuationKey struct{}
+
+const maxInnerCursorLen = 1152
+
+// Reject a changed region before querying its data. The catalogue is already
+// read for area validation, so this does not add a separate REST call.
+func checkRegionContinuation(ctx context.Context, codes []string) error {
+	c, _ := ctx.Value(continuationKey{}).(*continuation)
+	if c == nil || !c.region {
+		return nil
+	}
+	body, err := json.Marshal(canonicalAreaSet(codes))
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(body)
+	fingerprint := hex.EncodeToString(sum[:])
+	if c.regionFingerprint != "" && c.regionFingerprint != fingerprint {
+		return errInvalid("Region membership changed since the previous page. Restart without cursor.")
+	}
+	c.regionFingerprint = fingerprint
+	return nil
 }
 
 func prepareContinuation(t *tool, a args, now time.Time, original ...args) (continuation, error) {
@@ -43,6 +70,7 @@ func prepareContinuation(t *tool, a args, now time.Time, original ...args) (cont
 	if len(original) > 0 {
 		filterArgs = original[0]
 	}
+	c.region = filterArgs.str("region") != ""
 	filters := make(args, len(filterArgs))
 	for k, v := range filterArgs {
 		switch k {
@@ -64,7 +92,7 @@ func prepareContinuation(t *tool, a args, now time.Time, original ...args) (cont
 	if token := a.str("cursor"); token != "" {
 		parts := strings.SplitN(token, ".", 4)
 		bad := errInvalid("Invalid cursor or changed filters. Restart without cursor, then repeat the original filters and use page.nextCursor unchanged.")
-		if len(parts) != 4 || parts[0] != "v1" || len(parts[3]) == 0 || len(parts[3]) > 1024 {
+		if len(parts) != 4 || parts[0] != "v1" || len(parts[3]) == 0 || len(parts[3]) > maxInnerCursorLen {
 			return c, bad
 		}
 		anchor, err := strconv.ParseInt(parts[1], 10, 64)
@@ -76,6 +104,14 @@ func prepareContinuation(t *tool, a args, now time.Time, original ...args) (cont
 			return c, bad
 		}
 		inner := parts[3]
+		if c.region {
+			fingerprint, cursor, ok := strings.Cut(inner, ":")
+			if !ok || len(fingerprint) != 64 || !hexSpec.MatchString(fingerprint) || cursor == "" {
+				return c, bad
+			}
+			c.regionFingerprint = fingerprint
+			inner = cursor
+		}
 		if c.entityArg != "" {
 			id, cursor, ok := strings.Cut(inner, ":")
 			if !ok || !uuidSpec.MatchString(id) || cursor == "" {
@@ -113,7 +149,7 @@ func (c continuation) finish(env *envelope) error {
 		return nil
 	}
 	inner := env.Page.NextCursor
-	if inner == "" || len(inner) > 1024 {
+	if inner == "" || len(inner) > maxInnerCursorLen {
 		return &callError{Code: codeInternal, Message: "The upstream reported more results but did not return a usable continuation. Narrow the filters or retry."}
 	}
 	if c.entityArg != "" {
@@ -123,7 +159,13 @@ func (c continuation) finish(env *envelope) error {
 		}
 		inner = id + ":" + inner
 	}
-	if len(inner) > 1024 {
+	if c.region {
+		if c.regionFingerprint == "" {
+			return &callError{Code: codeInternal, Message: "The region membership was not validated for continuation."}
+		}
+		inner = c.regionFingerprint + ":" + inner
+	}
+	if len(inner) > maxInnerCursorLen {
 		return &callError{Code: codeInternal, Message: "The continuation exceeds the supported cursor length."}
 	}
 	env.Page.NextCursor = "v1." + strconv.FormatInt(c.anchor, 10) + "." + c.digest(inner) + "." + inner

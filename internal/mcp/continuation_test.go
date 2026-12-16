@@ -155,3 +155,26 @@ func TestCursorEncoderRejectsUnusableLength(t *testing.T) {
 		t.Fatal("encoder emitted a cursor the decoder rejects")
 	}
 }
+
+func TestRegionMembershipChangeInvalidatesContinuation(t *testing.T) {
+	f := newFakeReads()
+	f.json("/regions", `[{"id":1,"slug":"east","iatas":["YOW","YUL"]}]`)
+	f.json("/packets", `{"items":[{"packetHash":"a"}],"hasMore":true,"nextPageCursor":"rest-page"}`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	env, res := call(t, cs, "beacon_search_packets", map[string]any{"region": "east"})
+	if res.IsError || env.Page == nil || env.Page.NextCursor == "" {
+		t.Fatalf("first page: %+v", env)
+	}
+	cursor := env.Page.NextCursor
+	f.json("/regions", `[{"id":1,"slug":"east","iatas":["YUL","YOW"]}]`)
+	env, res = call(t, cs, "beacon_search_packets", map[string]any{"region": "east", "cursor": cursor})
+	if res.IsError || env.Page == nil {
+		t.Fatalf("reordered membership rejected: %+v", env)
+	}
+	f.json("/regions", `[{"id":1,"slug":"east","iatas":["YOW"]}]`)
+	before := f.count()
+	env, res = call(t, cs, "beacon_search_packets", map[string]any{"region": "east", "cursor": cursor})
+	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument || f.count() != before+1 {
+		t.Fatalf("changed membership accepted or reached packet query: %+v", env)
+	}
+}

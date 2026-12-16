@@ -45,7 +45,7 @@ func (a arg) maxLen() int {
 	return 256
 }
 
-const maxCursorLen = 1152 // includes the MCP filter-binding prefix
+const maxCursorLen = 1280 // includes the MCP filter-binding prefix
 
 // tool is one MCP tool: its arguments and the function that answers it.
 type tool struct {
@@ -386,6 +386,7 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 		ctx, cancel = withBudget(ctx, c)
 		defer cancel()
 	}
+	ctx = context.WithValue(ctx, continuationKey{}, &continuation)
 	env, err := t.run(ctx, s, a)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
