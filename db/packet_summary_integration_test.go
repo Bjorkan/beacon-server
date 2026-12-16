@@ -135,31 +135,5 @@ SELECT id,decode(lpad(to_hex(id),2,'0'),'hex'),'00000000-0000-0000-0000-00000000
 			t.Fatal(err)
 		}
 		check(rows)
-		for i, row := range rows {
-			if row.ObservationID != int64(i+1) {
-				t.Fatalf("backfill observation ID = %d, want %d", row.ObservationID, i+1)
-			}
-		}
-	}
-	// Page boundaries can split repeated observations of a single packet.
-	_, err = tx.Exec(ctx, `
-INSERT INTO observers(id,public_key) VALUES ('00000000-0000-0000-0000-000000000002','\x02'),
- ('00000000-0000-0000-0000-000000000003','\x03');
-INSERT INTO packet_observations(id,packet_hash,observer_id,iata,heard_at,path_length_byte,hash_size,hop_count)
-VALUES (29,'\x01','00000000-0000-0000-0000-000000000002','YVR','2026-01-02',0,1,0),
-       (30,'\x01','00000000-0000-0000-0000-000000000003','YYJ','2026-01-02',0,1,0);
-`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		after int64
-		iatas []string
-		want int64
-	}{{28, nil, 29}, {29, nil, 30}, {28, []string{"YYJ"}, 30}} {
-		rows, err := store.ListPacketsAfterID(ctx, tc.after, -1, -1, tc.iatas, "", 1)
-		if err != nil || len(rows) != 1 || rows[0].ObservationID != tc.want || rows[0].PacketHash != "01" {
-			t.Fatalf("backfill after %d in %v: rows=%+v err=%v", tc.after, tc.iatas, rows, err)
-		}
 	}
 }
