@@ -56,7 +56,7 @@ func moreTools() []*tool {
 	return []*tool{
 		{
 			name: "beacon_compare_areas", title: "Compare two areas",
-			desc: "Two areas side by side over the last 24 rolled hours: packets, observations, active observers and node types. Each area is an IATA code or a region slug. More observers means more coverage, so compare packets, not observations.",
+			desc: "Compare area rollups and historical node types; windows are independent and areas may overlap.",
 			args: []arg{
 				{name: "areaA", kind: "string", required: true, desc: "First area: IATA code or region slug."},
 				{name: "areaB", kind: "string", required: true, desc: "Second area: IATA code or region slug."},
@@ -120,7 +120,7 @@ func moreTools() []*tool {
 		},
 		{
 			name: "beacon_compare_nodes", title: "Compare two nodes",
-			desc: "Two nodes side by side: type, last seen, clock state, neighbor count and how often their packets were heard in the last 24h or 7d. Use it to see which of two repeaters is more active or better heard.",
+			desc: "Compare two nodes: type, last seen, clock, neighbor count and originated activity over 24h/7d.",
 			args: []arg{
 				{name: "nodeA", kind: "string", required: true, desc: "First node: UUID, name or public key."},
 				{name: "nodeB", kind: "string", required: true, desc: "Second node: UUID, name or public key."},
@@ -171,13 +171,13 @@ func moreTools() []*tool {
 		},
 		{
 			name: "beacon_list_observer_directory", title: "Observer directory with traffic",
-			desc: "Observers ranked by how much traffic each reported in a time window (default the last 7 days, 31 days at most). Use it to find the busiest or quietest observers, or to check coverage across an area.",
+			desc: "Rank observers by traffic over 7 days by default, up to 31 days.",
 			args: with(areaArgs,
 				arg{name: "name", kind: "string", desc: "Partial, case-insensitive display name."},
 				arg{name: "status", kind: "string", enum: []string{"online", "offline"}, desc: "Reported status."},
 				arg{name: "type", kind: "string", desc: "Observer software type."},
 				arg{name: "broker", kind: "string", desc: "MQTT broker name."},
-				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
+				arg{name: "scope", kind: "string", desc: "Exact scope name, e.g. #bc."},
 				arg{name: "sort", kind: "string", enum: []string{"traffic", "name"}, desc: "Order. Default traffic."},
 				argSince, argUntil, argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
@@ -228,7 +228,7 @@ func moreTools() []*tool {
 		},
 		{
 			name: "beacon_list_observer_adverts", title: "Adverts heard by an observer",
-			desc: "Advert packets one observer heard, newest first: which nodes it hears directly or through repeaters, with signal. Use it to see what is in range of a station.",
+			desc: "Recent adverts heard by an observer, with originating node, path and signal.",
 			args: with(observerArgs, argLimit, argCursor),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				e, env, err := observerFor(ctx, s, a)
@@ -248,7 +248,7 @@ func moreTools() []*tool {
 		},
 		{
 			name: "beacon_list_brokers", title: "List MQTT brokers",
-			desc: "The MQTT brokers this server ingests from. kind=connections (default) shows each broker and whether it is connected. kind=sources shows the original broker names observers were seen on in the last 30 days, for servers fed by a rebroadcaster. Brokers are how reports arrive, not radio hops.",
+			desc: "MQTT connections/status or original sources over 30 days; not radio hops.",
 			args: []arg{{name: "kind", kind: "string", enum: []string{"connections", "sources"}, desc: "connections or sources."}, argLimit},
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				path := "/brokers"
@@ -267,7 +267,7 @@ func moreTools() []*tool {
 		},
 		{
 			name: "beacon_list_scopes", title: "Transport scopes",
-			desc: "Transport scopes known in an area, or one scope's details when name is given. A scope such as #bc limits how far a flood packet travels. Names are case-sensitive.",
+			desc: "Transport scopes in an area, or global details by exact case-sensitive name.",
 			args: with(areaArgs, arg{name: "name", kind: "string", desc: "A scope name, e.g. #bc, to get its details."}, argLimit, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				if name := a.str("name"); name != "" {

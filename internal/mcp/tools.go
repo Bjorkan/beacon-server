@@ -85,15 +85,15 @@ func (a args) limit() int { return a.integer("limit", defaultLimit) }
 // Arguments shared by many tools.
 var (
 	argDetail = arg{name: "detail", kind: "string", enum: []string{"concise", "detailed"},
-		desc: "concise (default), or detailed for additional fields. Tool timestamps use ISO 8601 UTC; raw operations preserve epoch-ms."}
-	argLimit    = arg{name: "limit", kind: "integer", min: 1, max: maxLimit, desc: "Rows, 1-50. Default 20."}
-	argCursor   = arg{name: "cursor", kind: "string", desc: "Opaque page.nextCursor from the previous call. Repeat all original filters and time arguments; limit and output detail may change."}
-	argIATA     = arg{name: "iata", kind: "string", desc: "Area: IATA code(s), comma-separated, e.g. YOW. Node membership means historical hearing, not physical placement. Give iata or region, not both."}
-	argRegion   = arg{name: "region", kind: "string", desc: "Area: region slug from beacon_list_areas."}
-	argSince    = arg{name: "since", kind: "string", desc: "Window start: an age (24h, 7d), a date or an ISO 8601 time."}
-	argUntil    = arg{name: "until", kind: "string", desc: "Window end, same formats. Default now."}
-	argNode     = arg{name: "node", kind: "string", required: true, desc: "Node UUID, name, or public key (or a hex prefix of 6+)."}
-	argObserver = arg{name: "observer", kind: "string", required: true, desc: "Observer UUID or display name."}
+		desc: "Concise (default) or detailed."}
+	argLimit    = arg{name: "limit", kind: "integer", min: 1, max: maxLimit, desc: "Rows, 1-50."}
+	argCursor   = arg{name: "cursor", kind: "string", desc: "Previous page.nextCursor; retain filters."}
+	argIATA     = arg{name: "iata", kind: "string", desc: "IATA code(s), comma-separated."}
+	argRegion   = arg{name: "region", kind: "string", desc: "Region slug."}
+	argSince    = arg{name: "since", kind: "string", desc: "Start time or age."}
+	argUntil    = arg{name: "until", kind: "string", desc: "End time or age."}
+	argNode     = arg{name: "node", kind: "string", required: true, desc: "Node UUID, name or key."}
+	argObserver = arg{name: "observer", kind: "string", required: true, desc: "Observer UUID or name."}
 )
 
 // regionId is left out: the slug does the same job and every argument costs each client tokens.
@@ -143,34 +143,9 @@ func (t *tool) inputSchema() map[string]any {
 // envelopeSchema is the output schema every tool shares. It is kept small because clients send every
 // tool definition with each model request; the fields are described once, in the server instructions.
 var envelopeSchema = map[string]any{
-	"type": "object",
-	"properties": map[string]any{
-		"status":  map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}},
-		"summary": map[string]any{"type": "string"},
-		"reason":  map[string]any{"type": "string"},
-		"scope":   map[string]any{"type": "object"},
-		"data":    map[string]any{},
-		"page": map[string]any{"type": "object", "properties": map[string]any{
-			"hasMore":       map[string]any{"type": "boolean"},
-			"nextCursor":    map[string]any{"type": "string"},
-			"truncated":     map[string]any{"type": "boolean"},
-			"returnedCount": map[string]any{"type": "integer"},
-			"totalCount":    map[string]any{"type": "integer"},
-		}, "required": []string{"hasMore"}},
-		"candidates": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
-		"links": map[string]any{"type": "object", "properties": map[string]any{
-			"web":      map[string]any{"type": "string", "description": "Beacon web UI URL"},
-			"resource": map[string]any{"type": "string", "description": "MCP resource URI; read with resources/read"},
-		}},
-		"notes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"error": map[string]any{"type": "object", "properties": map[string]any{
-			"code":              map[string]any{"type": "string"},
-			"reason":            map[string]any{"type": "string"},
-			"message":           map[string]any{"type": "string"},
-			"retryAfterSeconds": map[string]any{"type": "integer"},
-		}, "required": []string{"code", "message"}},
-	},
-	"required": []string{"status"},
+	"type":       "object",
+	"properties": map[string]any{"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}}},
+	"required":   []string{"status"},
 }
 
 // parse checks raw arguments against the tool's declared ones.
@@ -601,15 +576,15 @@ func allTools() []*tool {
 				}
 			}
 			if interactive {
-				t.args = append(t.args, arg{name: "onAmbiguous", kind: "string", enum: []string{"return_candidates", "ask_user"}, desc: "Default return_candidates. ask_user requests interactive elicitation for a complete candidate set if supported."})
+				t.args = append(t.args, arg{name: "onAmbiguous", kind: "string", enum: []string{"return_candidates", "ask_user"}, desc: "Ambiguity: candidates (default) or ask user."})
 			}
 			switch t.name {
 			case "beacon_search_nodes", "beacon_search_observers":
-				t.args = append(t.args, arg{name: "fields", kind: "string", desc: "Optional comma-separated top-level fields; identity fields are retained."})
+				t.args = append(t.args, arg{name: "fields", kind: "string", desc: "Comma-separated fields; identity retained."})
 			}
 			switch t.name {
 			case "beacon_search_nodes", "beacon_search_observers", "beacon_search_packets", "beacon_get_network_breakdown":
-				t.args = append(t.args, arg{name: "summaryOnly", kind: "boolean", desc: "Omit data rows; retain summary, scope, page and notes. Not a total count."})
+				t.args = append(t.args, arg{name: "summaryOnly", kind: "boolean", desc: "Omit rows, not a total count."})
 			}
 			all = append(all, t)
 		}

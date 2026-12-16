@@ -48,7 +48,7 @@ func networkTools() []*tool {
 	return []*tool{
 		{
 			name: "beacon_get_server_info", title: "Server info",
-			desc: "What this Beacon server is and supports: version, enabled features, display units, and the limits that apply to these tools. Call it once if you need to know what is available.",
+			desc: "Server version, features, units and effective MCP limits.",
 			args: []arg{argDetail},
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				raw, err := s.get(ctx, "/info", nil)
@@ -85,7 +85,7 @@ func networkTools() []*tool {
 		},
 		{
 			name: "beacon_list_areas", title: "List areas",
-			desc: "The areas this server covers: IATA codes with display name, country and continent, and regions (named groups of IATA codes). Call this when a question names a place, to find the code to pass as iata or region. Servers can have hundreds of codes, so filter with country or search when you can.",
+			desc: "Discover IATA codes, names, geography and regions; filter by country or search.",
 			args: []arg{
 				{name: "country", kind: "string", desc: "Only IATA codes in this country: ISO 3166-1 two-letter code, e.g. CA or US."},
 				{name: "search", kind: "string", desc: "Only IATA codes or regions whose code, slug or name contains this text."},
@@ -158,7 +158,7 @@ func networkTools() []*tool {
 		},
 		{
 			name: "beacon_get_network_overview", title: "Network overview",
-			desc: "A snapshot of an area over the last 24 rolled hours: packets, observations, active observers, plus the mix of node types and payload types. Use it for \"how busy is the mesh\" or \"what is on the network\" questions.",
+			desc: "24 rolled hours of activity, historical node types and payload mix. Separate snapshots.",
 			args: with(areaArgs, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{}, map[string]any{}
@@ -201,7 +201,7 @@ func networkTools() []*tool {
 		},
 		{
 			name: "beacon_get_rankings", title: "Rankings",
-			desc: "Top lists for an area: most-heard nodes, busiest observers, most active chat senders, top advertisers, or repeaters with the worst clock drift.",
+			desc: "Rank nodes, observers, chat senders, advertisers or clock drift by metric.",
 			args: with(areaArgs,
 				arg{name: "metric", kind: "string", required: true,
 					enum: []string{"nodes", "observers", "talkers", "advertisers_flood", "advertisers_direct", "clock_drift"},
@@ -242,7 +242,7 @@ func networkTools() []*tool {
 		},
 		{
 			name: "beacon_get_stats_series", title: "Activity over time",
-			desc: "Hourly network activity for an area between two times: packets and observations per hour. Use it for trends and \"how did activity change\" questions. Hours are whole and history goes back about 90 days.",
+			desc: "Hourly or UTC daily network activity; whole hours, roughly 90 days of retained rollups.",
 			args: with(areaArgs, argSince, argUntil, argDetail,
 				arg{name: "interval", kind: "string", enum: []string{"1h", "24h"}, desc: "Hourly (default) or UTC calendar-day buckets. Daily packet totals sum hourly distinct hashes; observer-hours are not distinct observers."},
 				arg{name: "includeSeries", kind: "boolean", desc: "False returns only window summary and completeness metadata, without time buckets. Default true."}),
@@ -252,7 +252,7 @@ func networkTools() []*tool {
 		},
 		{
 			name: "beacon_get_reception_stats", title: "Reception statistics",
-			desc: "How well packets are received in an area between two times. kind=signal gives SNR and RSSI distributions and hourly trends. kind=paths gives hop-count and path hash-width distributions.",
+			desc: "Signal: SNR/RSSI distributions and hourly trends. Paths: hop counts and hash widths.",
 			args: with(areaArgs,
 				arg{name: "kind", kind: "string", required: true, enum: []string{"signal", "paths"}, desc: "signal or paths."},
 				argSince, argUntil, argDetail),
@@ -262,7 +262,7 @@ func networkTools() []*tool {
 		},
 		{
 			name: "beacon_get_network_breakdown", title: "Network breakdown",
-			desc: "Counts for an area split one way: by payload type, node type, radio preset, transport scope, or observations per hour per IATA.",
+			desc: "Counts by payload, node type, radio preset, scope or hourly IATA observations.",
 			args: with(areaArgs,
 				arg{name: "by", kind: "string", required: true,
 					enum: []string{"payload_type", "node_type", "radio_preset", "scope", "hourly_observations"},
@@ -310,7 +310,7 @@ func networkTools() []*tool {
 		},
 		{
 			name: "beacon_compare_observers", title: "Compare two observers",
-			desc: "Compare the flood packets two observers reported over the same window: how many each heard, how many both heard, and what each missed. Use it to judge relative coverage of two stations.",
+			desc: "Compare flood packets heard by both observers, or missed by either, in the same window.",
 			args: with(areaArgs,
 				arg{name: "observerA", kind: "string", required: true, desc: "First observer: UUID or display name."},
 				arg{name: "observerB", kind: "string", required: true, desc: "Second observer: UUID or display name."},

@@ -13,7 +13,7 @@ import (
 func apiTools() []*tool {
 	list := &tool{
 		name: "beacon_list_operations", title: "List API operations",
-		desc: "The full set of public read operations behind this server, for the rare question the other tools do not cover. Without operation it lists IDs and summaries; with one it returns that operation's parameters. Run one with beacon_call_operation.",
+		desc: "List public read operation IDs or inspect one operation's parameters.",
 		args: []arg{
 			{name: "group", kind: "string", desc: "Only operations in this group, e.g. nodes, stats or routes."},
 			{name: "operation", kind: "string", desc: "An operation ID, to see its parameters. Takes precedence over group when both are given."},
@@ -56,7 +56,7 @@ func apiTools() []*tool {
 	// call_operation takes a free-form object, so it declares its own schema.
 	call := &tool{
 		name: "beacon_call_operation", title: "Call an API operation",
-		desc: "Run one public read operation by ID with its documented parameters, and get a sanitized REST representation (epoch-millisecond times; long strings and control characters are trimmed). Prefer the specific tools; use this only when none fits. See beacon_list_operations for IDs and parameters. Lists are capped at 50 rows.",
+		desc: "Sanitized REST representation: epoch-ms, clipped strings and at most 50 list rows; see beacon_list_operations.",
 		args: []arg{
 			{name: "operation", kind: "string", required: true, desc: "Operation ID from beacon_list_operations, e.g. nodes.neighbors."},
 			{name: "parameters", kind: "object", desc: "The operation's path and query parameters by name."},

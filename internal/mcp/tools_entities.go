@@ -102,7 +102,7 @@ func entityTools() []*tool {
 	return []*tool{
 		{
 			name: "beacon_find_entity", title: "Find a node or observer",
-			desc: "Look up nodes or observers by name, UUID or public key and get their IDs. Use this when the user names something and you need to know which one, or whether it exists. Returns up to 5 matches of each kind.",
+			desc: "Find nodes/observers by name, UUID or key; return up to five candidates per kind.",
 			args: with(areaArgs,
 				arg{name: "query", kind: "string", required: true, desc: "Name (partial is fine), UUID, or public key or key prefix of at least 6 hex characters. Area filters narrow name/key lookup; UUID lookup is global."},
 				arg{name: "kind", kind: "string", enum: []string{"any", "node", "observer"}, desc: "What to look for. Default any."}),
@@ -185,15 +185,15 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_search_nodes", title: "Search nodes",
-			desc: "List nodes with filters: area, type, name, scope or poller role. IATA membership means historically heard, not physical location. Use it to browse nodes; a page is not the total count. For one known node use beacon_get_node.",
+			desc: "Browse nodes by area, type, name, scope or poller role; page counts are not totals.",
 			args: with(areaArgs,
-				arg{name: "areaMatch", kind: "string", enum: []string{"heard_in", "located_in"}, desc: "heard_in (default): historically heard in the area. located_in: advertised coordinates inside configured borders; global candidate pages may be sparse. Requires area."},
+				arg{name: "areaMatch", kind: "string", enum: []string{"heard_in", "located_in"}, desc: "heard_in: historical hearing (default); located_in: advert coordinates inside borders, sparse pages. Requires area."},
 				arg{name: "heardSince", kind: "string", desc: "heard_in only: last hearing within the selected area at or after this age or ISO timestamp."},
 				arg{name: "name", kind: "string", desc: "Partial, case-insensitive name."},
 				arg{name: "type", kind: "string", enum: []string{"companion", "repeater", "room_server", "sensor"}, desc: "Node type."},
-				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
+				arg{name: "scope", kind: "string", desc: "Exact scope name, e.g. #bc."},
 				arg{name: "poller", kind: "boolean", desc: "true for nodes that poll others, false for the rest."},
-				arg{name: "sort", kind: "string", enum: []string{"lastSeen", "name", "type", "neighbors", "lastHeardInArea"}, desc: "Default lastSeen globally. lastHeardInArea requires a selected area and a complete bounded candidate set (at most 50); narrow filters if more match."},
+				arg{name: "sort", kind: "string", enum: []string{"lastSeen", "name", "type", "neighbors", "lastHeardInArea"}, desc: "Default lastSeen. lastHeardInArea requires area and at most 50 candidates."},
 				arg{name: "order", kind: "string", enum: []string{"asc", "desc"}, desc: "Direction."},
 				argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
@@ -220,7 +220,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_get_node", title: "Get a node",
-			desc: "One node's details: identity, type, location, last seen, clock state, neighbors and who polls it. Start here for any question about a specific node.",
+			desc: "Node identity, type, advertised location, last seen, clock, neighbors and polling.",
 			args: with(nodeArgs, arg{name: "neighborLimit", kind: "integer", min: 0, max: 50, desc: "Neighbors to include, 0-50. Default 10."}),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				e, env, err := nodeFor(ctx, s, a)
@@ -255,7 +255,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_get_node_activity", title: "Node activity history",
-			desc: "Hourly counts of how often packets a node originated were heard, over a trailing window. Use it to see whether a node is active, when it went quiet, or how busy it is.",
+			desc: "Hourly hearings of packets originated by a node, over a trailing window.",
 			args: with(nodeArgs, arg{name: "range", kind: "string", desc: "Trailing window from 1h to 720h, e.g. 24h or 168h. Default 24h."}),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				e, env, err := nodeFor(ctx, s, a)
@@ -273,7 +273,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_get_node_telemetry", title: "Node telemetry history",
-			desc: "A polled node's battery, temperature, uptime and sensor readings over time. Only nodes an observer polls have this; check polling in beacon_get_node first. Missing values were not reported and are not zero.",
+			desc: "Battery, temperature, uptime and sensors for a polled node; missing is not zero.",
 			args: with(nodeArgs,
 				arg{name: "range", kind: "string", enum: []string{"24h", "72h", "168h", "720h"}, desc: "Window. Default 168h."},
 				arg{name: "interval", kind: "string", enum: []string{"1h", "6h", "24h"}, desc: "Bucket size. Defaults to fit the range."},
@@ -319,7 +319,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_list_node_packets", title: "Packets from a node",
-			desc: "Recent packet observations that originated from a node, newest first: which observers heard its packets and when.",
+			desc: "Recent observations of packets originated by a node, newest first.",
 			args: with(nodeArgs, argLimit, argCursor),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				e, env, err := nodeFor(ctx, s, a)
@@ -339,7 +339,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_get_polling_status", title: "Polling status of a node",
-			desc: "Who polls a node for telemetry (assigned poller, standbys, foreign pollers) and, if the node is itself a poller, what it polls. This only reads status; it never triggers a poll.",
+			desc: "Assigned poller, standbys, foreign pollers and targets; read-only status.",
 			args: nodeArgs,
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				e, env, err := nodeFor(ctx, s, a)
@@ -364,7 +364,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_list_latest_telemetry", title: "Latest telemetry of polled nodes",
-			desc: "The most recent battery and temperature reading of every polled node in an area. Use it to find low batteries or to see which nodes report telemetry.",
+			desc: "Latest battery and temperature readings of polled nodes in an area.",
 			args: with(areaArgs, argLimit, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{}, map[string]any{}
@@ -395,14 +395,14 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_search_observers", title: "Search observers",
-			desc: "List observers with filters: area, status, type, broker, name or scope. Use it to see which observers cover an area and whether they are online. Status is as last reported, not a live check.",
+			desc: "Browse observers by area, status, type, broker, name or scope; status is last reported.",
 			args: with(areaArgs,
 				arg{name: "name", kind: "string", desc: "Partial, case-insensitive display name."},
 				arg{name: "status", kind: "string", enum: []string{"online", "offline"}, desc: "Reported status."},
 				arg{name: "type", kind: "string", desc: "Exact observer software type, e.g. meshcoretomqtt. Types are open-ended."},
 				arg{name: "includeTypeFacets", kind: "boolean", desc: "Sample observer software types within the other filters (up to 50 rows, without type or cursor). Not a global count."},
 				arg{name: "broker", kind: "string", desc: "MQTT broker name."},
-				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
+				arg{name: "scope", kind: "string", desc: "Exact scope name, e.g. #bc."},
 				argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
@@ -435,7 +435,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_get_observer", title: "Get an observer",
-			desc: "One observer's details: identity, area, status, radio settings, firmware, brokers, battery and uptime. Start here for any question about a specific observer.",
+			desc: "Observer identity, area, status, radio settings, firmware, brokers, battery and uptime.",
 			args: observerArgs,
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				e, env, err := observerFor(ctx, s, a)
@@ -451,7 +451,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_get_observer_activity", title: "Observer activity history",
-			desc: "How many packets an observer heard over time, in buckets. Use it to spot outages or compare busy and quiet periods.",
+			desc: "Observer heard-activity history for a trailing window.",
 			args: with(observerArgs,
 				arg{name: "range", kind: "string", desc: "Trailing window up to 720h, e.g. 24h. Default 24h. At most 48h when interval is under 1h."},
 				arg{name: "interval", kind: "string", enum: []string{"5m", "15m", "1h", "6h", "24h"}, desc: "Bucket size. Default 15m."},
@@ -480,7 +480,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_get_observer_telemetry", title: "Observer telemetry history",
-			desc: "An observer's own status history: battery, uptime, airtime and noise floor snapshots. The values come from the device and can be partial or stale.",
+			desc: "Observer battery, uptime, airtime and noise floor; readings can be stale or partial.",
 			args: with(observerArgs,
 				arg{name: "range", kind: "string", desc: "Trailing window, e.g. 24h or 168h. Default 24h."},
 				arg{name: "interval", kind: "string", enum: []string{"1h", "6h", "24h"}, desc: "1h (default) returns stored snapshots; 6h and 24h return buckets."}),
@@ -516,7 +516,7 @@ func entityTools() []*tool {
 		},
 		{
 			name: "beacon_diagnose_node", title: "Diagnose a node",
-			desc: "A health check for one node in a single call: details, last 24h or 7d of originated activity, polling status and its most recent hour of telemetry (an hourly average, not a single reading). Use it when asked how a node is doing or why it seems down.",
+			desc: "Node details, activity (24h/7d), polling and latest hourly telemetry for diagnosis.",
 			args: with(areaArgs, argNode, arg{name: "range", kind: "string", enum: []string{"24h", "168h"}, desc: "Activity window. Default 24h."}),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				e, env, err := nodeFor(ctx, s, a)
