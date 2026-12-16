@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/MeshCore-Beacon/beacon-server/internal/api"
 )
 
 // payloadTypes are the names api.PayloadTypeFromString accepts; TestPayloadTypesMatchTheServer keeps them in step.
@@ -569,7 +571,7 @@ func trafficTools() []*tool {
 				argSince, argUntil, argLimit, argCursor, argDetail},
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				iata, key := strings.ToUpper(a.str("iata")), strings.ToLower(a.str("pathKey"))
-				if !iataCode.MatchString(iata) || !hexSpec.MatchString(key) || len(key) != 32 {
+				if !api.ValidRouteEvidenceKey(iata, key) {
 					return nil, errInvalid("iata must be an IATA code and pathKey 32 hex characters, both from a beacon_search_routes row.")
 				}
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{"iata": iata, "pathKey": key}

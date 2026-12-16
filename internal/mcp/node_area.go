@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/MeshCore-Beacon/beacon-server/internal/borders"
-	"github.com/meshcore-go/meshcore-go"
 	"github.com/paulmach/orb"
 	"github.com/paulmach/orb/geojson"
 )
@@ -52,12 +51,10 @@ func (s *service) loadNodeBorders(ctx context.Context, codes []string) (*borders
 		return nil, errInvalid("located_in requires one to four distinct IATA borders per call. Split larger regions into smaller searches.")
 	}
 	var polygons []orb.Polygon
-	seen := map[string]bool{}
 	for _, code := range codes {
-		if seen[code] {
-			continue
+		if !iataPathCode.MatchString(code) {
+			return nil, &callError{Code: codeInvalidArgument, Reason: "AREA_BORDER_MISSING", Message: fmt.Sprintf("Area %q has no supported border endpoint; physical placement is unknown.", code)}
 		}
-		seen[code] = true
 		raw, err := s.get(ctx, "/iatas/"+url.PathEscape(code)+"/border", nil)
 		if err != nil {
 			return nil, err
@@ -207,10 +204,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 			row["lastHeardInArea"] = nil
 		}
 		if mode == "located_in" {
-			// The existing classifier exposes polygon membership through its
-			// repeater-only API. Supply the role solely to enable its geometry
-			// calculation; this does not change or infer the node's actual role.
-			foreign := local.PossiblyForeign(int16(meshcore.AdvertTypeRepeater), numberPointer(row["lat"]), numberPointer(row["lng"]))
+			foreign := local.Outside(numberPointer(row["lat"]), numberPointer(row["lng"]))
 			if foreign == nil {
 				unknown++
 				continue

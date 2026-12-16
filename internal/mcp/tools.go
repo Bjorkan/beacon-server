@@ -491,10 +491,11 @@ func area(a args, q url.Values, scope map[string]any) error {
 }
 
 var (
-	iataCode = regexp.MustCompile(`^[A-Z0-9]{2,8}$`)
-	ageSpec  = regexp.MustCompile(`^(\d{1,5})(m|h|d|w)$`)
-	uuidSpec = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	hexSpec  = regexp.MustCompile(`^[0-9a-fA-F]+$`)
+	iataCode     = regexp.MustCompile(`^[A-Z0-9]{2,8}$`)
+	iataPathCode = regexp.MustCompile(`^[A-Z]{3}$`)
+	ageSpec      = regexp.MustCompile(`^(\d{1,5})(m|h|d|w)$`)
+	uuidSpec     = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	hexSpec      = regexp.MustCompile(`^[0-9a-fA-F]+$`)
 	// fieldName is a JSON field name a caller may ask for by name.
 	fieldName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,39}$`)
 )

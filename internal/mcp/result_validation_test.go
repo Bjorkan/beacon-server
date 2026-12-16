@@ -113,3 +113,13 @@ func TestScopeBreakdownDoesNotRoundLargeCountsOrInventTotals(t *testing.T) {
 		}
 	}
 }
+
+func TestPhysicalSearchReportsUnsupportedBorderCodeBeforeFetchingBorder(t *testing.T) {
+	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"AB12"}]`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	env, res := call(t, cs, "beacon_search_nodes", map[string]any{"iata": "AB12", "areaMatch": "located_in"})
+	if !res.IsError || env.Error == nil || env.Error.Reason != "AREA_BORDER_MISSING" || f.count() != 1 {
+		t.Fatalf("unsupported border code: %+v", env)
+	}
+}
