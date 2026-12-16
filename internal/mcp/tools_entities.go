@@ -71,6 +71,16 @@ func choiceWithResolved(env *envelope, argName string, scope map[string]any) *en
 	return env
 }
 
+// Entity detail must describe the requested identity, not merely decode as JSON.
+func entityDetail(v any, id string) (map[string]any, error) {
+	row, ok := v.(map[string]any)
+	returned, _ := row["id"].(string)
+	if !ok || !uuidSpec.MatchString(returned) || !strings.EqualFold(returned, id) {
+		return nil, &callError{Code: codeInternal, Message: "Entity detail returned an invalid or mismatched identity."}
+	}
+	return row, nil
+}
+
 func entityScope(kind string, e *entity) map[string]any {
 	scope := map[string]any{kind + "Id": e.ID}
 	if e.Name != "" {
@@ -235,7 +245,10 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				node, _ := sh.value.(map[string]any)
+				node, err := entityDetail(sh.value, e.ID)
+				if err != nil {
+					return nil, err
+				}
 				notes := []string{untrustedNote}
 				if list, ok := node["neighbors"].([]any); ok {
 					if max := a.integer("neighborLimit", 10); len(list) > max {
@@ -244,9 +257,13 @@ func entityTools() []*tool {
 					}
 				}
 				if polling, err := s.get(ctx, "/nodes/"+e.ID+"/polling", nil); err == nil {
-					if p, err := shape(polling, a.detailed()); err == nil {
+					if p, err := shape(polling, a.detailed()); err == nil && p.value != nil {
 						node["polling"] = p.value
+					} else {
+						notes = append(notes, "Polling detail is unavailable; absence does not mean this node is not polled.")
 					}
+				} else {
+					notes = append(notes, "Polling detail is unavailable; absence does not mean this node is not polled.")
 				}
 				name, _ := node["name"].(string)
 				return &envelope{Data: node, Scope: entityScope("node", &entity{ID: e.ID, Name: name}),
@@ -446,7 +463,14 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				return respondOne(raw, a, entityScope("observer", e), "Observer details. status is as last reported.")
+				env, err = respondOne(raw, a, entityScope("observer", e), "Observer details. status is as last reported.")
+				if err != nil {
+					return nil, err
+				}
+				if _, err := entityDetail(env.Data, e.ID); err != nil {
+					return nil, err
+				}
+				return env, nil
 			},
 		},
 		{
@@ -545,11 +569,23 @@ func entityTools() []*tool {
 						if p.must {
 							return nil, err
 						}
-						notes = append(notes, p.key+" is unavailable: "+err.Error())
+						notes = append(notes, p.key+" is unavailable; absence is not evidence of zero activity or no polling.")
 						continue
 					}
 					sh, err := shape(raw, false)
 					if err != nil {
+						if p.must {
+							return nil, err
+						}
+						notes = append(notes, p.key+" returned unreadable data and was omitted.")
+						continue
+					}
+					if p.must {
+						if _, err := entityDetail(sh.value, e.ID); err != nil {
+							return nil, err
+						}
+					} else if sh.value == nil {
+						notes = append(notes, p.key+" returned no data.")
 						continue
 					}
 					out[p.key] = trimDiagnosis(p.key, sh.value)

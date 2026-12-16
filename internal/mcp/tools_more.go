@@ -157,6 +157,11 @@ func moreTools() []*tool {
 						if err != nil {
 							return nil, err
 						}
+						if read.key == "node" {
+							if _, err := entityDetail(sh.value, e.ID); err != nil {
+								return nil, err
+							}
+						}
 						part[read.key] = trimDiagnosis(read.key, sh.value)
 					}
 					if node, ok := part["node"].(map[string]any); ok {

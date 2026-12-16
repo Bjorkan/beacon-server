@@ -392,7 +392,10 @@ func scopeBreakdown(raw []byte, a args, scope map[string]any) (*envelope, error)
 	if err != nil {
 		return nil, err
 	}
-	rows, _ := sh.value.([]any)
+	rows, ok := sh.value.([]any)
+	if !ok {
+		return nil, &callError{Code: codeInternal, Message: "Scope breakdown returned an invalid inventory."}
+	}
 	empty, _ := a.boolean("includeEmpty")
 	hourly, _ := a.boolean("includeHourly")
 	order := a.str("sort")
@@ -400,12 +403,18 @@ func scopeBreakdown(raw []byte, a args, scope map[string]any) (*envelope, error)
 		order = "packetCount"
 	}
 	kept := make([]any, 0, len(rows))
+	counts := map[string]int64{}
 	for _, v := range rows {
 		row, ok := v.(map[string]any)
-		if !ok {
-			continue
+		name, _ := row["name"].(string)
+		number, _ := row["packetCount"].(json.Number)
+		n, err := number.Int64()
+		_, duplicate := counts[name]
+		if !ok || name == "" || err != nil || n < 0 || duplicate {
+			return nil, &callError{Code: codeInternal, Message: "Scope breakdown returned an invalid or duplicate scope row."}
 		}
-		if n, ok := row["packetCount"].(json.Number); ok && !empty && jsonNum(n) == 0 {
+		counts[name] = n
+		if !empty && n == 0 {
 			continue
 		}
 		if !hourly {
@@ -415,11 +424,11 @@ func scopeBreakdown(raw []byte, a args, scope map[string]any) (*envelope, error)
 	}
 	sort.SliceStable(kept, func(i, j int) bool {
 		x, y := kept[i].(map[string]any), kept[j].(map[string]any)
-		if order == "packetCount" && jsonNum(x["packetCount"]) != jsonNum(y["packetCount"]) {
-			return jsonNum(x["packetCount"]) > jsonNum(y["packetCount"])
-		}
 		xn, _ := x["name"].(string)
 		yn, _ := y["name"].(string)
+		if order == "packetCount" && counts[xn] != counts[yn] {
+			return counts[xn] > counts[yn]
+		}
 		return xn < yn
 	})
 	data, page := truncateList(kept, a.limit())

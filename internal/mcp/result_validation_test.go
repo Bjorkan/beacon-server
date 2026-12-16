@@ -76,3 +76,40 @@ func TestMalformedTrafficFiltersAreRejectedBeforeREST(t *testing.T) {
 		}
 	}
 }
+
+func TestEntityDetailsRejectMismatchedOrMalformedIdentity(t *testing.T) {
+	f := newFakeReads()
+	f.json("/nodes/"+nodeA, `{"id":"`+nodeB+`"}`)
+	f.json("/observers/"+nodeA, `[]`)
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"beacon_get_node", map[string]any{"node": nodeA}},
+		{"beacon_diagnose_node", map[string]any{"node": nodeA}},
+		{"beacon_get_observer", map[string]any{"observer": nodeA}},
+	} {
+		env, res := call(t, cs, tc.name, tc.args)
+		if !res.IsError || env.Error == nil || env.Error.Code != codeInternal {
+			t.Fatalf("%s: %+v", tc.name, env)
+		}
+	}
+}
+
+func TestScopeBreakdownDoesNotRoundLargeCountsOrInventTotals(t *testing.T) {
+	env, err := scopeBreakdown([]byte(`[{"name":"#a","packetCount":9007199254740992},{"name":"#z","packetCount":9007199254740993}]`), args{}, map[string]any{})
+	if err != nil || env.Data.([]any)[0].(map[string]any)["name"] != "#z" {
+		t.Fatalf("scope ordering: %+v, %v", env, err)
+	}
+	for _, raw := range []string{
+		`{}`,
+		`[{"name":"#a"}]`,
+		`[{"name":"#a","packetCount":"5"}]`,
+		`[{"name":"#a","packetCount":5},{"name":"#a","packetCount":6}]`,
+	} {
+		if _, err := scopeBreakdown([]byte(raw), args{}, map[string]any{}); err == nil {
+			t.Fatalf("malformed scope inventory accepted: %s", raw)
+		}
+	}
+}
