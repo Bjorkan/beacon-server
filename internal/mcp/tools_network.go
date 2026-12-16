@@ -323,19 +323,19 @@ func networkTools() []*tool {
 				if err := window(a, q, scope, 24*time.Hour, true); err != nil {
 					return nil, err
 				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
 				for _, side := range []string{"observerA", "observerB"} {
 					e, env, err := s.resolveObserver(ctx, a.str(side), nil)
 					if e == nil {
-						return choice(env, side), err
+						return choiceWithResolved(env, side, scope), err
 					}
 					q.Set(side, e.ID)
 					scope[side] = e.ID
 				}
 				if scope["observerA"] == scope["observerB"] {
 					return nil, errInvalid("observerA and observerB must be distinct.")
-				}
-				if err := s.validateAreaQuery(ctx, q); err != nil {
-					return nil, err
 				}
 				scope["effectiveQuery"] = q
 				raw, err := s.get(ctx, "/stats/observer-comparison", q)

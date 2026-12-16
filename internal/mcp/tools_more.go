@@ -65,6 +65,9 @@ func moreTools() []*tool {
 				out := map[string]any{}
 				scope := map[string]any{}
 				var firstSet []string
+				queries := map[string]url.Values{}
+				labels := map[string]string{}
+				overlap := []string{}
 				for _, side := range []string{"areaA", "areaB"} {
 					q, label, err := areaQuery(ctx, s, a.str(side))
 					if err != nil {
@@ -80,8 +83,19 @@ func moreTools() []*tool {
 					}
 					if side == "areaA" {
 						firstSet = codes
+					} else {
+						for _, code := range codes {
+							if contains(firstSet, code) {
+								overlap = append(overlap, code)
+							}
+						}
 					}
 					scope[side+"IATAs"] = codes
+					queries[side], labels[side] = q, label
+				}
+				scope["overlappingIATAs"] = overlap
+				for _, side := range []string{"areaA", "areaB"} {
+					q, label := queries[side], labels[side]
 					part := map[string]any{"area": label}
 					for _, read := range [][2]string{{"overview", "/stats/overview"}, {"nodeTypes", "/stats/node-types"}} {
 						raw, err := s.get(ctx, read[1], q)
@@ -96,8 +110,12 @@ func moreTools() []*tool {
 					}
 					out[side], scope[side] = part, label
 				}
-				return &envelope{Data: out, Scope: scope,
-					Summary: "Two independent snapshots of up to 24 rolled hours; see each windowHours. Packet counts sum hourly distinct hashes. Node counts reflect historical area association, not physical placement."}, nil
+				env := &envelope{Data: out, Scope: scope,
+					Summary: "Two separate snapshots of up to 24 rolled hours; see each windowHours. Packet counts sum hourly distinct hashes. Node counts reflect historical area association, not physical placement."}
+				if len(overlap) > 0 {
+					env.Notes = append(env.Notes, "These areas overlap. Their observations and node counts are not independent; do not sum them.")
+				}
+				return env, nil
 			},
 		},
 		{
@@ -113,14 +131,19 @@ func moreTools() []*tool {
 					rng = "24h"
 				}
 				out, scope := map[string]any{}, map[string]any{"range": rng}
+				resolved := map[string]*entity{}
 				for _, side := range []string{"nodeA", "nodeB"} {
 					e, env, err := s.resolveNode(ctx, a.str(side), nil)
 					if e == nil {
-						return choice(env, side), err
+						return choiceWithResolved(env, side, scope), err
 					}
 					if side == "nodeB" && scope["nodeAId"] == e.ID {
 						return nil, errInvalid("nodeA and nodeB must be distinct.")
 					}
+					resolved[side], scope[side+"Id"] = e, e.ID
+				}
+				for _, side := range []string{"nodeA", "nodeB"} {
+					e := resolved[side]
 					part := map[string]any{}
 					for _, read := range []struct {
 						key, path string

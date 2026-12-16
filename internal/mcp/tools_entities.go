@@ -41,6 +41,32 @@ func observerFor(ctx context.Context, s *service, a args) (*entity, *envelope, e
 func choice(env *envelope, argName string) *envelope {
 	if env != nil && env.Status == "ambiguous" {
 		env.choiceArg = argName
+		if env.Scope == nil {
+			env.Scope = map[string]any{}
+		}
+		env.Scope["choiceArgument"] = argName
+	}
+	return env
+}
+
+// A caller without interactive elicitation can retain the resolved side.
+func choiceWithResolved(env *envelope, argName string, scope map[string]any) *envelope {
+	env = choice(env, argName)
+	if env == nil || env.Status != "ambiguous" {
+		return env
+	}
+	resolved := map[string]string{}
+	for _, key := range []string{"nodeA", "nodeB", "observerA", "observerB"} {
+		value, _ := scope[key].(string)
+		if value == "" {
+			value, _ = scope[key+"Id"].(string)
+		}
+		if uuidSpec.MatchString(value) {
+			resolved[key] = value
+		}
+	}
+	if len(resolved) > 0 {
+		env.Scope["resolvedChoices"] = resolved
 	}
 	return env
 }

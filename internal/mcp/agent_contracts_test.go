@@ -135,8 +135,8 @@ func TestCompareSameCanonicalNode(t *testing.T) {
 	f.json("/nodes/"+nodeA+"/activity", `{}`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, res := call(t, cs, "beacon_compare_nodes", map[string]any{"nodeA": nodeA, "nodeB": strings.ToUpper(nodeA)})
-	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument {
-		t.Fatalf("self comparison: %+v", env)
+	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument || f.count() != 0 {
+		t.Fatalf("self comparison: %+v, reads=%d", env, f.count())
 	}
 }
 
@@ -196,8 +196,8 @@ func TestAreaComparisonRejectsEquivalentMembership(t *testing.T) {
 	f.json("/stats/node-types", `[]`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	env, res := call(t, cs, "beacon_compare_areas", map[string]any{"areaA": "YOW", "areaB": "EAST"})
-	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument {
-		t.Fatalf("equivalent area comparison: %+v", env)
+	if !res.IsError || env.Error == nil || env.Error.Code != codeInvalidArgument || f.count() != 2 {
+		t.Fatalf("equivalent area comparison: %+v, reads=%d", env, f.count())
 	}
 }
 

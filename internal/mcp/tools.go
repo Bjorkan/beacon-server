@@ -669,6 +669,15 @@ func (s *service) askWhich(t *tool, env *envelope, req *sdk.CallToolRequest, eff
 		return nil
 	}
 	selections := map[string]string{}
+	// A comparison may have automatically resolved its first side before the
+	// second side needed user input. Preserve that identity too.
+	if known, ok := env.Scope["resolvedChoices"].(map[string]string); ok {
+		for key, id := range known {
+			if isChoiceTarget(key) && key != env.choiceArg && uuidSpec.MatchString(id) {
+				selections[key] = id
+			}
+		}
+	}
 	for _, spec := range t.args {
 		if isChoiceTarget(spec.name) && resolved.str(spec.name) != a.str(spec.name) {
 			id := resolved.str(spec.name)
