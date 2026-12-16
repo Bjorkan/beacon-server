@@ -57,7 +57,9 @@ func (s *service) validateAreaQuery(ctx context.Context, q url.Values) error {
 		if err != nil {
 			return err
 		}
-		var rows []struct { ID json.Number `json:"id"` }
+		var rows []struct {
+			ID json.Number `json:"id"`
+		}
 		if err := json.Unmarshal(raw, &rows); err != nil {
 			return err
 		}
@@ -170,9 +172,9 @@ func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelop
 	n := len(rows)
 	env := &envelope{
 		Data: rows, Scope: scope,
-		Page: &pageInfo{HasMore: more, NextAfterObservationID: &checkpoint, ReturnedCount: &n},
+		Page:    &pageInfo{HasMore: more, NextAfterObservationID: &checkpoint, ReturnedCount: &n},
 		Summary: fmt.Sprintf("%d observation row(s); the same packet hash can occur more than once. Continue with page.nextAfterObservationId.", n),
-		Notes: []string{"Observation IDs are ordered by ID, not commit time. Concurrent inserts may require replay; deduplicate by observationId."},
+		Notes:   []string{"Observation IDs are ordered by ID, not commit time. Concurrent inserts may require replay; deduplicate by observationId."},
 	}
 	if sh.userText {
 		env.Notes = append(env.Notes, untrustedNote)
@@ -210,7 +212,7 @@ func addSeriesCoverage(env *envelope) {
 	data["coverage"] = map[string]any{
 		"status": status, "requestedHours": len(hours), "completeHours": complete,
 		"partialHours": partial, "missingHours": missing,
-		"countType": "sum_of_hourly_distinct_hashes",
+		"countType":      "sum_of_hourly_distinct_hashes",
 		"effectiveSince": data["since"], "effectiveUntil": data["until"],
 	}
 	addSignalAverages(data["summary"])
@@ -242,7 +244,6 @@ func addSeriesCoverage(env *envelope) {
 	}
 	env.Summary = fmt.Sprintf("Hourly activity: %d complete, %d partial and %d missing hours. Missing hours are not zero-traffic hours. Packet counts sum hourly distinct hashes.", complete, partial, missing)
 }
-
 
 func addSignalAverages(v any) {
 	row, ok := v.(map[string]any)
@@ -279,14 +280,14 @@ func addOverviewQuality(data map[string]any) {
 	}
 	quality := map[string]any{
 		"requestedHours": 24, "includedHours": hours, "status": coverage,
-		"packetCountType": "sum_of_hourly_distinct_hashes",
+		"packetCountType":  "sum_of_hourly_distinct_hashes",
 		"payloadCountType": "observations",
-		"nodeAreaMatch": "historically_heard",
-		"coverageKind": "temporal_rollup_not_radio_coverage",
-		"overviewWindow": map[string]any{"since": overview["since"], "until": overview["until"]},
-		"payloadWindow": map[string]any{"since": overview["since"], "until": nil, "endPolicy": "latest_available_rollups"},
-		"nodeTypeWindow": "historical_association_no_time_filter",
-		"sharedSnapshot": false,
+		"nodeAreaMatch":    "historically_heard",
+		"coverageKind":     "temporal_rollup_not_radio_coverage",
+		"overviewWindow":   map[string]any{"since": overview["since"], "until": overview["until"]},
+		"payloadWindow":    map[string]any{"since": overview["since"], "until": nil, "endPolicy": "latest_available_rollups"},
+		"nodeTypeWindow":   "historical_association_no_time_filter",
+		"sharedSnapshot":   false,
 	}
 	if rows, ok := data["payloadTypes"].([]any); ok {
 		total := float64(0)
@@ -333,7 +334,6 @@ func normalizeToolTimes(key string, v any) any {
 	return v
 }
 
-
 // compactStatsSeries retains the original window summary. Calendar-day
 // values are sums of complete hourly buckets, not distinct daily counts.
 func compactStatsSeries(env *envelope, a args) {
@@ -365,7 +365,7 @@ func compactStatsSeries(env *envelope, a args) {
 			return
 		}
 		day["completeHours"], day["missingHours"], day["partialHours"] = complete, missing, partial
-		day["requestedHours"] = complete+missing+partial
+		day["requestedHours"] = complete + missing + partial
 		switch {
 		case complete == 0 && partial == 0:
 			day["status"] = "missing"
@@ -375,11 +375,11 @@ func compactStatsSeries(env *envelope, a args) {
 			day["status"] = "complete"
 		}
 		if complete > 0 {
-			for _, prefix := range []string{"snr","rssi"} {
-				n,_ := values[prefix+"Samples"].(float64)
+			for _, prefix := range []string{"snr", "rssi"} {
+				n, _ := values[prefix+"Samples"].(float64)
 				if n > 0 {
-					sum,_ := values[prefix+"Sum"].(float64)
-					values[prefix+"Avg"] = sum/n
+					sum, _ := values[prefix+"Sum"].(float64)
+					values[prefix+"Avg"] = sum / n
 				} else {
 					values[prefix+"Avg"] = nil
 				}
@@ -388,19 +388,23 @@ func compactStatsSeries(env *envelope, a args) {
 		} else {
 			day["values"] = nil
 		}
-		days = append(days,day)
+		days = append(days, day)
 	}
 	for _, v := range hours {
-		row,_ := v.(map[string]any)
+		row, _ := v.(map[string]any)
 		var t time.Time
 		switch raw := row["hour"].(type) {
 		case json.Number:
-			ms,err := raw.Int64()
-			if err != nil { continue }
+			ms, err := raw.Int64()
+			if err != nil {
+				continue
+			}
 			t = time.UnixMilli(ms).UTC()
 		case string:
-			parsed,err := time.Parse(time.RFC3339Nano,raw)
-			if err != nil { continue }
+			parsed, err := time.Parse(time.RFC3339Nano, raw)
+			if err != nil {
+				continue
+			}
 			t = parsed.UTC()
 		default:
 			continue
@@ -409,23 +413,23 @@ func compactStatsSeries(env *envelope, a args) {
 		if key != current {
 			finish()
 			current = key
-			day = map[string]any{"day":key}
+			day = map[string]any{"day": key}
 			values = map[string]any{}
-			complete,missing,partial = 0,0,0
+			complete, missing, partial = 0, 0, 0
 		}
 		switch row["status"] {
 		case "complete":
 			complete++
-			hourValues,_ := row["values"].(map[string]any)
-			for _, k := range []string{"observations","uniquePackets","scopedPackets","snrSum","snrSamples","rssiSum","rssiSamples"} {
+			hourValues, _ := row["values"].(map[string]any)
+			for _, k := range []string{"observations", "uniquePackets", "scopedPackets", "snrSum", "snrSamples", "rssiSum", "rssiSamples"} {
 				if n, ok := hourValues[k].(json.Number); ok {
-					old,_ := values[k].(float64)
-					values[k] = old+jsonNum(n)
+					old, _ := values[k].(float64)
+					values[k] = old + jsonNum(n)
 				}
 			}
-			if n,ok := hourValues["activeObservers"].(json.Number); ok {
-				old,_ := values["observerHours"].(float64)
-				values["observerHours"] = old+jsonNum(n)
+			if n, ok := hourValues["activeObservers"].(json.Number); ok {
+				old, _ := values["observerHours"].(float64)
+				values["observerHours"] = old + jsonNum(n)
 			}
 		case "partial":
 			partial++
@@ -434,8 +438,8 @@ func compactStatsSeries(env *envelope, a args) {
 		}
 	}
 	finish()
-	delete(data,"hours")
+	delete(data, "hours")
 	data["days"] = days
 	data["interval"] = "24h"
-	env.Notes = append(env.Notes,"Daily buckets group requested UTC hours only; a complete partial calendar day may have fewer than 24 requested hours. Packet counts sum hourly distinct hashes; observerHours sums active observers per complete hour.")
+	env.Notes = append(env.Notes, "Daily buckets group requested UTC hours only; a complete partial calendar day may have fewer than 24 requested hours. Packet counts sum hourly distinct hashes; observerHours sums active observers per complete hour.")
 }
