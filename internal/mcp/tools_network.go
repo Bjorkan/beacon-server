@@ -371,9 +371,10 @@ func statWindow(ctx context.Context, s *service, a args, path, summary string) (
 		return nil, err
 	}
 	if err := s.validateAreaQuery(ctx, q); err != nil {
-					return nil, err
-				}
-				raw, err := s.get(ctx, path, q)
+		return nil, err
+	}
+	scope["effectiveQuery"] = q
+	raw, err := s.get(ctx, path, q)
 	if err != nil {
 		return nil, err
 	}
@@ -428,8 +429,10 @@ func scopeBreakdown(raw []byte, a args, scope map[string]any) (*envelope, error)
 	data, page := truncateList(kept, a.limit())
 	n, total := count(data), len(kept)
 	if page == nil {
-		page = &pageInfo{ReturnedCount: &n, TotalCount: &total}
+		page = &pageInfo{ReturnedCount: &n}
 	}
+	// The scopes endpoint returns its whole matching inventory before our filter.
+	page.TotalCount = &total
 	scope["includeEmpty"], scope["includeHourly"], scope["sort"], scope["limit"] = empty, hourly, order, a.limit()
 	env := &envelope{Data: data, Page: page, Scope: scope, Summary: fmt.Sprintf("%d scope(s) of %d matching scopes. Packet counts are observed traffic, not geographic coverage.", n, total)}
 	if page.Truncated {
