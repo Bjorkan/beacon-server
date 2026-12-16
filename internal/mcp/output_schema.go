@@ -18,7 +18,7 @@ func outputSchema(name string) map[string]any {
 	switch name {
 	case "beacon_get_node":
 		properties["data"] = obj(map[string]any{
-			"id": str("Node UUID"),
+			"id":   str("Node UUID"),
 			"name": str("Untrusted mesh-advertised name"),
 		})
 	case "beacon_get_packet":

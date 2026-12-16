@@ -212,7 +212,7 @@ func trafficTools() []*tool {
 					scope["afterId"] = a.integer("afterId", 0)
 					if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
-				}
+					}
 					q.Set("limit", strconv.Itoa(a.limit()+1))
 					scope["effectiveQuery"] = q
 					raw, err := s.get(ctx, "/messages/backfill", q)

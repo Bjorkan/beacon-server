@@ -616,8 +616,8 @@ func choiceArguments(a args, req *sdk.CallToolRequest) ([]byte, error) {
 		return json.Marshal(a)
 	}
 	return json.Marshal(struct {
-		Arguments args `json:"arguments"`
-		Caller string `json:"caller"`
+		Arguments args   `json:"arguments"`
+		Caller    string `json:"caller"`
 	}{a, callerFrom(req.Extra.Header).client})
 }
 

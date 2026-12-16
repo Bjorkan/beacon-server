@@ -272,7 +272,7 @@ func TestScopeSpellingAndObserverFacetsRemainExplicit(t *testing.T) {
 	f := newFakeReads()
 	f.json("/packets", `{"items":[],"hasMore":false}`)
 	f.json("/scopes", `["#Europe","#europe","#eu"]`)
-	f.routes["/observers"] = func(r *http.Request)(int, string) {
+	f.routes["/observers"] = func(r *http.Request) (int, string) {
 		if r.URL.Query().Get("type") != "" {
 			return 200, `{"items":[],"hasMore":false}`
 		}
@@ -333,8 +333,8 @@ func TestOverviewUsesOnlySupportedRESTWindow(t *testing.T) {
 		}
 		quality := env.Data.(map[string]any)["quality"].(map[string]any)
 		window := quality["payloadWindow"].(map[string]any)
-		if quality["sharedSnapshot"] != false || quality["windowAlignment"] != "start_only" || 
-			quality["payloadTotalMatchesOverview"] != false || quality["status"] != "partial" || 
+		if quality["sharedSnapshot"] != false || quality["windowAlignment"] != "start_only" ||
+			quality["payloadTotalMatchesOverview"] != false || quality["status"] != "partial" ||
 			window["until"] != nil {
 			t.Fatalf("incorrect window/coverage claims: %+v", quality)
 		}
