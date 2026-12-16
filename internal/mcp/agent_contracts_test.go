@@ -298,3 +298,45 @@ func TestNoHubDoesNotAdvertiseSubscriptions(t *testing.T) {
 		t.Fatalf("initialize advertises unavailable subscription support: %s (%v)",body,err)
 	}
 }
+
+
+// The MCP facade must work against the original shared API, including its
+// lack of an upper payload-breakdown bound and observation checkpoints.
+func TestOverviewUsesOnlySupportedRESTWindow(t *testing.T) {
+	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"JKG"}]`)
+	f.json("/stats/overview", `{"since":1767225600000,"until":1767312000000,"windowHours":23,"totalPackets":4,"totalObservations":10}`)
+	f.json("/stats/node-types", `[]`)
+	f.routes["/stats/payload-breakdown"] = func(r *http.Request) (int, string) {
+		q := r.URL.Query()
+		if q.Get("iatas") != "JKG" || q.Get("since") != "1767225600000" || q.Has("until") {
+			t.Errorf("unexpected payload breakdown query: %v", q)
+		}
+		return 200, `[{"payloadType":4,"count":8}]`
+	}
+	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
+	for _, detail := range []string{"concise", "detailed"} {
+		env, _ := call(t, cs, "beacon_get_network_overview", map[string]any{"iata": "JKG", "detail": detail})
+		if env.Status != "ok" {
+			t.Fatalf("overview: %+v", env)
+		}
+		quality := env.Data.(map[string]any)["quality"].(map[string]any)
+		window := quality["payloadWindow"].(map[string]any)
+		if quality["sharedSnapshot"] != false || quality["windowAlignment"] != "start_only" ||
+			quality["payloadTotalMatchesOverview"] != false || quality["status"] != "partial" ||
+			window["until"] != nil {
+			t.Fatalf("incorrect window/coverage claims: %+v", quality)
+		}
+	}
+}
+
+func TestLegacyRegionErrorSanitizedOnlyAtMCPBoundary(t *testing.T) {
+	rec := &boundedRecorder{header: http.Header{}, limit: 4096}
+	rec.WriteHeader(http.StatusBadRequest)
+	_, _ = rec.Write([]byte(`{"error":{"message":"region not found: no rows in result set"}}`))
+	_, err := decodeRead(context.Background(), rec)
+	ce, ok := err.(*callError)
+	if !ok || ce.Code != codeNotFound || ce.Reason != "UNKNOWN_AREA" || strings.Contains(ce.Message, "no rows") {
+		t.Fatalf("unsanitized error: %v", err)
+	}
+}
