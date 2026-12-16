@@ -5,7 +5,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"strconv"
 	"strings"
 )
@@ -143,7 +142,7 @@ func objectArg(v any) (map[string]any, bool) {
 	case string:
 		// Some clients send nested objects as JSON text.
 		out := map[string]any{}
-		if json.Unmarshal([]byte(x), &out) == nil {
+		if decodeArguments([]byte(x), &out) == nil {
 			return out, true
 		}
 	}

@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
+	"math/big"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -148,11 +148,203 @@ var envelopeSchema = map[string]any{
 	"required":   []string{"status"},
 }
 
+// Decode without rounding JSON integers through float64 before validation.
+func decodeArguments(raw []byte, out *map[string]any) error {
+	if !json.Valid(raw) {
+		return errors.New("invalid JSON")
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
+	if err := dec.Decode(out); err != nil {
+		return err
+	}
+	if *out == nil {
+		return errors.New("expected an object")
+	}
+	return nil
+}
+
+// Bound the decimal and exponent before exact rational parsing.
+var decimalInteger = regexp.MustCompile(`^[+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?// Copyright 2026 Beacon Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package mcp
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/big"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/MeshCore-Beacon/beacon-server/internal/metrics"
+)
+
+const (
+	defaultLimit = 20
+	maxLimit     = 50
+)
+
+// arg describes one tool argument; the input schema and the validation both come from it.
+type arg struct {
+	name     string
+	kind     string // string, integer or boolean
+	desc     string
+	enum     []string
+	required bool
+	min, max int // integers only; both zero means unbounded
+}
+
+// maxLen bounds a string argument. A cursor wraps a REST cursor of up to 512 bytes in base64.
+func (a arg) maxLen() int {
+	if a.name == "cursor" {
+		return maxCursorLen
+	}
+	return 256
+}
+
+const maxCursorLen = 1152 // includes the MCP filter-binding prefix
+
+// tool is one MCP tool: its arguments and the function that answers it.
+type tool struct {
+	name  string
+	title string
+	desc  string
+	args  []arg
+	run   func(ctx context.Context, s *service, a args) (*envelope, error)
+}
+
+// args are a call's validated arguments.
+type args map[string]any
+
+func (a args) str(name string) string {
+	v, _ := a[name].(string)
+	return strings.TrimSpace(v)
+}
+
+func (a args) has(name string) bool { _, ok := a[name]; return ok }
+
+func (a args) integer(name string, def int) int {
+	if v, ok := a[name].(int); ok {
+		return v
+	}
+	return def
+}
+
+func (a args) boolean(name string) (value, set bool) {
+	v, ok := a[name].(bool)
+	return v, ok
+}
+
+func (a args) detailed() bool { return a.str("detail") == "detailed" }
+
+func (a args) limit() int { return a.integer("limit", defaultLimit) }
+
+// Arguments shared by many tools.
+var (
+	argDetail = arg{name: "detail", kind: "string", enum: []string{"concise", "detailed"},
+		desc: "Concise (default) or detailed."}
+	argLimit    = arg{name: "limit", kind: "integer", min: 1, max: maxLimit, desc: "Rows, 1-50."}
+	argCursor   = arg{name: "cursor", kind: "string", desc: "Previous page.nextCursor; retain filters."}
+	argIATA     = arg{name: "iata", kind: "string", desc: "IATA code(s), comma-separated."}
+	argRegion   = arg{name: "region", kind: "string", desc: "Region slug."}
+	argSince    = arg{name: "since", kind: "string", desc: "Start time or age."}
+	argUntil    = arg{name: "until", kind: "string", desc: "End time or age."}
+	argNode     = arg{name: "node", kind: "string", required: true, desc: "Node UUID, name or key."}
+	argObserver = arg{name: "observer", kind: "string", required: true, desc: "Observer UUID or name."}
+)
+
+// regionId is left out: the slug does the same job and every argument costs each client tokens.
+var areaArgs = []arg{argIATA, argRegion}
+
+func with(base []arg, more ...arg) []arg {
+	return append(append([]arg{}, base...), more...)
+}
+
+func (t *tool) inputSchema() map[string]any {
+	props := map[string]any{}
+	required := []string{}
+	for _, a := range t.args {
+		p := map[string]any{"type": a.kind, "description": a.desc}
+		// Only public routing dimensions are eligible for HTTP headers. Never
+		// expose entity names, messages, cursors or free-form parameters here.
+		if a.kind == "string" {
+			switch a.name {
+			case "iata":
+				p["x-mcp-header"] = "Iata"
+			case "region":
+				p["x-mcp-header"] = "Region"
+			case "operation":
+				p["x-mcp-header"] = "Operation"
+			}
+		}
+		if a.kind == "object" {
+			p["additionalProperties"] = true
+		}
+		if len(a.enum) > 0 {
+			p["enum"] = a.enum
+		}
+		if a.kind == "integer" && (a.min != 0 || a.max != 0) {
+			p["minimum"] = a.min
+			if a.max != 0 {
+				p["maximum"] = a.max
+			}
+		}
+		props[a.name] = p
+		if a.required {
+			required = append(required, a.name)
+		}
+	}
+	return map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
+}
+
+// envelopeSchema is the output schema every tool shares. It is kept small because clients send every
+// tool definition with each model request; the fields are described once, in the server instructions.
+var envelopeSchema = map[string]any{
+	"type":       "object",
+	"properties": map[string]any{"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}}},
+	"required":   []string{"status"},
+}
+
+)
+
+func exactInteger(v any) (int64, bool) {
+	var raw string
+	switch n := v.(type) {
+	case json.Number:
+		raw = n.String()
+	case string:
+		raw = strings.TrimSpace(n)
+	case float64:
+		raw = strconv.FormatFloat(n, 'g', -1, 64)
+	default:
+		return 0, false
+	}
+	if len(raw) > 128 || !decimalInteger.MatchString(raw) {
+		return 0, false
+	}
+	n, ok := new(big.Rat).SetString(raw)
+	if !ok || !n.IsInt() || !n.Num().IsInt64() {
+		return 0, false
+	}
+	i := n.Num().Int64()
+	return i, i >= -(1<<53-1) && i <= 1<<53-1
+}
+
 // parse checks raw arguments against the tool's declared ones.
 func (t *tool) parse(raw json.RawMessage) (args, error) {
 	in := map[string]any{}
 	if len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &in); err != nil {
+		if err := decodeArguments(raw, &in); err != nil {
 			return nil, errInvalid("Arguments must be a JSON object.")
 		}
 	}
@@ -171,15 +363,14 @@ func (t *tool) parse(raw json.RawMessage) (args, error) {
 		}
 		switch spec.kind {
 		case "integer":
-			f, ok := v.(float64)
-			if s, isStr := v.(string); isStr {
-				parsed, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-				f, ok = parsed, err == nil
+			value, ok := exactInteger(v)
+			if !ok {
+				return nil, errInvalid("%s must be a whole number within the safe integer range.", name)
 			}
-			if !ok || f != math.Trunc(f) || math.Abs(f) > 1<<53 {
-				return nil, errInvalid("%s must be a whole number.", name)
+			n := int(value)
+			if int64(n) != value {
+				return nil, errInvalid("%s is outside the supported integer range.", name)
 			}
-			n := int(f)
 			if (spec.min != 0 || spec.max != 0) && (n < spec.min || spec.max != 0 && n > spec.max) {
 				if spec.max != 0 {
 					return nil, errInvalid("%s must be between %d and %d.", name, spec.min, spec.max)
