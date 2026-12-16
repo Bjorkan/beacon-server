@@ -101,5 +101,5 @@ func (local *Local) ContainsPosition(lat, lng *float64) *bool {
 			break
 		}
 	}
-	return &foreign
+	return &contains
 }
