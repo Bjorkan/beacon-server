@@ -3,7 +3,10 @@
 
 package api
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 type ReplayStream string
 
@@ -18,3 +21,15 @@ var (
 	ErrReplayBusy        = errors.New("replay insertions are still in flight")
 	ErrReplayUnavailable = errors.New("safe replay is unavailable")
 )
+
+type safeReplayKey struct{}
+
+// WithSafeReplay is an in-process signal, not a caller-controlled HTTP header.
+func WithSafeReplay(ctx context.Context) context.Context {
+	return context.WithValue(ctx, safeReplayKey{}, true)
+}
+
+func SafeReplay(ctx context.Context) bool {
+	ok, _ := ctx.Value(safeReplayKey{}).(bool)
+	return ok
+}

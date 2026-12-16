@@ -85,14 +85,14 @@ func (s *service) getWithHeaders(ctx context.Context, path string, query url.Val
 	}
 	// A fresh route context: the outer /mcp match must not leak into this router's matching.
 	rctx := context.WithValue(ctx, chi.RouteCtxKey, chi.NewRouteContext())
+	if safeReplay {
+		rctx = api.WithSafeReplay(rctx)
+	}
 	req, err := http.NewRequestWithContext(rctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, nil, errInvalid("The request could not be built from these arguments.")
 	}
 	req.RemoteAddr = b.caller.addr
-	if safeReplay {
-		req.Header.Set("X-Beacon-Safe-Replay", "true")
-	}
 	// This in-process call is part of the same request; preserve validated
 	// W3C trace context without forwarding credentials or arbitrary baggage.
 	if trace := traceFrom(ctx); trace.parent != "" {

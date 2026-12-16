@@ -60,7 +60,7 @@ func (f *fakeReads) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := f.routes[path]
 	watermark, hasWatermark := f.watermarks[path]
 	f.mu.Unlock()
-	if hasWatermark && r.Header.Get("X-Beacon-Safe-Replay") == "true" {
+	if hasWatermark && api.SafeReplay(r.Context()) {
 		w.Header().Set(api.ReplayWatermarkHeader, strconv.FormatInt(watermark, 10))
 	}
 	if h == nil {

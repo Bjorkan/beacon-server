@@ -15,13 +15,8 @@ import (
 // The internal MCP request opts into safe replay. Legacy HTTP requests keep
 // their array shape and behavior, and never acquire a replay lock.
 func replayWatermark(w http.ResponseWriter, r *http.Request, reader api.Reader, stream api.ReplayStream) (*int64, bool) {
-	switch r.Header.Get("X-Beacon-Safe-Replay") {
-	case "":
+	if !api.SafeReplay(r.Context()) {
 		return nil, true
-	case "true":
-	default:
-		respondError(w, http.StatusBadRequest, "invalid replay mode")
-		return nil, false
 	}
 	safe, ok := reader.(interface {
 		GetReplayWatermark(context.Context, api.ReplayStream) (int64, error)

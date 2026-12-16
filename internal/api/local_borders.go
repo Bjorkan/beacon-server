@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/MeshCore-Beacon/beacon-server/internal/borders"
 	"github.com/google/uuid"
@@ -59,4 +60,35 @@ func (r *localBorderReader) GetNode(ctx context.Context, id uuid.UUID) (*Node, e
 	copy := *node
 	copy.PossiblyForeign = r.local.PossiblyForeign(node.NodeType, node.Latitude, node.Longitude)
 	return &copy, nil
+}
+
+func (r *localBorderReader) GetReplayWatermark(ctx context.Context, stream ReplayStream) (int64, error) {
+	if reader, ok := r.Reader.(interface {
+		GetReplayWatermark(context.Context, ReplayStream) (int64, error)
+	}); ok {
+		return reader.GetReplayWatermark(ctx, stream)
+	}
+	return 0, ErrReplayUnavailable
+}
+
+func (r *localBorderReader) GetStatsOverviewSnapshot(ctx context.Context, iatas []string) (*StatsOverview, error) {
+	if reader, ok := r.Reader.(interface {
+		GetStatsOverviewSnapshot(context.Context, []string) (*StatsOverview, error)
+	}); ok {
+		return reader.GetStatsOverviewSnapshot(ctx, iatas)
+	}
+	return nil, ErrReplayUnavailable
+}
+
+func (r *localBorderReader) SearchPacketsByHashPrefixPage(ctx context.Context, lo, hi []byte, payloadTypes, routeTypes []int16, iatas, scopes []string, since, until time.Time, cursor int64, pageCursor *PacketCursor, limit int32) (PacketPage, error) {
+	if reader, ok := r.Reader.(interface {
+		SearchPacketsByHashPrefixPage(context.Context, []byte, []byte, []int16, []int16, []string, []string, time.Time, time.Time, int64, *PacketCursor, int32) (PacketPage, error)
+	}); ok {
+		return reader.SearchPacketsByHashPrefixPage(ctx, lo, hi, payloadTypes, routeTypes, iatas, scopes, since, until, cursor, pageCursor, limit)
+	}
+	if pageCursor != nil {
+		return PacketPage{}, ErrReplayUnavailable
+	}
+	page, err := r.Reader.SearchPacketsByHashPrefix(ctx, lo, hi, payloadTypes, routeTypes, iatas, scopes, since, until, cursor, limit)
+	return PacketPage{Page: page}, err
 }

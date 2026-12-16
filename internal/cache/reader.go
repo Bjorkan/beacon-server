@@ -477,3 +477,34 @@ func (cr *CachedReader) ListTraceTags(ctx context.Context, iatas []string, scope
 func (cr *CachedReader) ListObserverDirectory(ctx context.Context, query api.ObserverDirectoryQuery) (*api.ObserverDirectory, error) {
 	return cr.inner.ListObserverDirectory(ctx, query)
 }
+
+func (cr *CachedReader) GetReplayWatermark(ctx context.Context, stream api.ReplayStream) (int64, error) {
+	if reader, ok := cr.inner.(interface {
+		GetReplayWatermark(context.Context, api.ReplayStream) (int64, error)
+	}); ok {
+		return reader.GetReplayWatermark(ctx, stream)
+	}
+	return 0, api.ErrReplayUnavailable
+}
+
+func (cr *CachedReader) GetStatsOverviewSnapshot(ctx context.Context, iatas []string) (*api.StatsOverview, error) {
+	if reader, ok := cr.inner.(interface {
+		GetStatsOverviewSnapshot(context.Context, []string) (*api.StatsOverview, error)
+	}); ok {
+		return reader.GetStatsOverviewSnapshot(ctx, iatas)
+	}
+	return nil, api.ErrReplayUnavailable
+}
+
+func (cr *CachedReader) SearchPacketsByHashPrefixPage(ctx context.Context, lo, hi []byte, payloadTypes, routeTypes []int16, iatas, scopes []string, since, until time.Time, cursor int64, pageCursor *api.PacketCursor, limit int32) (api.PacketPage, error) {
+	if reader, ok := cr.inner.(interface {
+		SearchPacketsByHashPrefixPage(context.Context, []byte, []byte, []int16, []int16, []string, []string, time.Time, time.Time, int64, *api.PacketCursor, int32) (api.PacketPage, error)
+	}); ok {
+		return reader.SearchPacketsByHashPrefixPage(ctx, lo, hi, payloadTypes, routeTypes, iatas, scopes, since, until, cursor, pageCursor, limit)
+	}
+	if pageCursor != nil {
+		return api.PacketPage{}, api.ErrReplayUnavailable
+	}
+	page, err := cr.inner.SearchPacketsByHashPrefix(ctx, lo, hi, payloadTypes, routeTypes, iatas, scopes, since, until, cursor, limit)
+	return api.PacketPage{Page: page}, err
+}
