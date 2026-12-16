@@ -154,7 +154,9 @@ func getStatsObservations(reader api.Reader) http.HandlerFunc {
 //	@Param		regionId	query	int		false	"Filter by region ID, expands to member IATAs"
 //	@Param		region		query	string	false	"Filter by region slug, expands to member IATAs"
 //	@Param		since	query		int		false	"Start of window epoch ms (default last 24h)"
+//	@Param		until	query		int		false	"Exclusive end epoch ms, rounded down to a UTC hour; bounded reads include complete hours only"
 //	@Success	200		{array}		api.PayloadBreakdownItem
+//	@Failure	400		{object}		handlers.APIError
 //	@Failure	500		{object}	handlers.APIError
 //	@Failure	503		{object}	handlers.APIError	"The read took too long: retry after Retry-After seconds"
 //	@Router		/stats/payload-breakdown [get]
@@ -177,7 +179,20 @@ func getStatsPayloadBreakdown(reader api.Reader) http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		breakdown, err := reader.GetStatsPayloadBreakdown(r.Context(), iatas, since)
+		since, until, err := payloadBreakdownWindow(since, r.URL.Query().Get("until"))
+		if err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		var breakdown []api.PayloadBreakdownItem
+		if until.IsZero() {
+			breakdown, err = reader.GetStatsPayloadBreakdown(r.Context(), iatas, since)
+		} else if bounded, ok := reader.(api.PayloadBreakdownWindowReader); ok {
+			breakdown, err = bounded.GetStatsPayloadBreakdownWindow(r.Context(), iatas, since, until)
+		} else {
+			respondError(w, http.StatusNotImplemented, "bounded payload breakdown is not supported by this reader")
+			return
+		}
 		if err != nil {
 			respondReaderError(w, err, "internal server error")
 			return
