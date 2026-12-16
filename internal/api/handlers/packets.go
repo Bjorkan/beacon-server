@@ -220,10 +220,35 @@ func listPacketsBackfill(reader api.Reader) http.HandlerFunc {
 			iatas = appendRegionIATAs(iatas, regionIATAs)
 		}
 		scope := r.URL.Query().Get("scope")
+		watermark, ok := replayWatermark(w, r, reader, api.ReplayObservations)
+		if !ok {
+			return
+		}
+		if watermark != nil && afterID >= *watermark {
+			setReplayWatermark(w, *watermark)
+			respond(w, http.StatusOK, []api.PacketSummary{})
+			return
+		}
 		packets, err := reader.ListPacketsAfterID(r.Context(), afterID, payloadType, routeType, iatas, scope, limit)
 		if err != nil {
 			respondReaderError(w, err, "internal server error")
 			return
+		}
+		if watermark != nil {
+			previous := afterID
+			n := len(packets)
+			for i, row := range packets {
+				if row.ObservationID == nil || *row.ObservationID <= previous {
+					respondError(w, http.StatusInternalServerError, "invalid replay ordering")
+					return
+				}
+				previous = *row.ObservationID
+				if previous > *watermark && n == len(packets) {
+					n = i
+				}
+			}
+			packets = packets[:n]
+			setReplayWatermark(w, *watermark)
 		}
 		respond(w, http.StatusOK, packets)
 	}

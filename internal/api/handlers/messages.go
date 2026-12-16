@@ -165,10 +165,35 @@ func listMessagesBackfill(reader api.Reader) http.HandlerFunc {
 			iatas = appendRegionIATAs(iatas, regionIATAs)
 		}
 		scope := r.URL.Query().Get("scope")
+		watermark, ok := replayWatermark(w, r, reader, api.ReplayMessages)
+		if !ok {
+			return
+		}
+		if watermark != nil && afterID >= *watermark {
+			setReplayWatermark(w, *watermark)
+			respond(w, http.StatusOK, []api.ChannelMessage{})
+			return
+		}
 		messages, err := reader.ListMessagesAfterID(r.Context(), afterID, iatas, scope, limit)
 		if err != nil {
 			respondReaderError(w, err, "internal server error")
 			return
+		}
+		if watermark != nil {
+			previous := afterID
+			n := len(messages)
+			for i, row := range messages {
+				if row.ID <= previous {
+					respondError(w, http.StatusInternalServerError, "invalid replay ordering")
+					return
+				}
+				previous = row.ID
+				if previous > *watermark && n == len(messages) {
+					n = i
+				}
+			}
+			messages = messages[:n]
+			setReplayWatermark(w, *watermark)
 		}
 		respond(w, http.StatusOK, messages)
 	}
