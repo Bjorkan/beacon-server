@@ -71,6 +71,30 @@ func apiTools() []*tool {
 			if err != nil {
 				return nil, err
 			}
+			if err := s.validateAreaQuery(ctx, query); err != nil {
+				return nil, err
+			}
+			switch op.ID {
+			case "routes.carriers":
+				if err := s.validateAreaSides(ctx, strings.ToUpper(query.Get("fromIata")), strings.ToUpper(query.Get("toIata")), true); err != nil {
+					return nil, err
+				}
+			case "routes.crossings":
+				if err := s.validateAreaSides(ctx, strings.ToUpper(query.Get("sideA")), strings.ToUpper(query.Get("sideB")), false); err != nil {
+					return nil, err
+				}
+			case "routes.cross":
+				if query.Get("iatas") == "" && query.Get("fromIata") != "" && query.Get("toIata") != "" {
+					if err := s.validateAreaCodes(ctx, query.Get("fromIata")+","+query.Get("toIata"), false); err != nil {
+						return nil, err
+					}
+				}
+			case "routes.evidence", "iatas.get", "iatas.border":
+				code, _ := params["iata"].(string)
+				if err := s.validateAreaCodes(ctx, code, false); err != nil {
+					return nil, err
+				}
+			}
 			raw, err := s.get(ctx, path, query)
 			if err != nil {
 				return nil, err
@@ -79,7 +103,7 @@ func apiTools() []*tool {
 			if err != nil {
 				return nil, err
 			}
-			env := &envelope{Scope: map[string]any{"operation": op.ID}, Summary: op.Summary}
+			env := &envelope{Scope: map[string]any{"operation": op.ID, "effectiveQuery": query}, Summary: op.Summary}
 			data := sh.value
 			// A paged answer keeps its own cursor fields; only a bare list is cut here.
 			if list, page := truncateList(data, maxOperationLimit); page != nil {
