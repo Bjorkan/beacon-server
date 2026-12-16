@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/MeshCore-Beacon/beacon-server/internal/borders"
+	"github.com/meshcore-go/meshcore-go"
 	"github.com/paulmach/orb"
 	"github.com/paulmach/orb/geojson"
 )
@@ -198,12 +199,15 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 			row["lastHeardInArea"] = nil
 		}
 		if mode == "located_in" {
-			inside := local.ContainsPosition(numberPointer(row["lat"]), numberPointer(row["lng"]))
-			if inside == nil {
+			// The existing classifier exposes polygon membership through its
+			// repeater-only API. Supply the role solely to enable its geometry
+			// calculation; this does not change or infer the node's actual role.
+			foreign := local.PossiblyForeign(int16(meshcore.AdvertTypeRepeater), numberPointer(row["lat"]), numberPointer(row["lng"]))
+			if foreign == nil {
 				unknown++
 				continue
 			}
-			if !*inside {
+			if *foreign {
 				continue
 			}
 			row["locationMatch"] = "inside_configured_border"
