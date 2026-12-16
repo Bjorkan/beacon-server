@@ -24,7 +24,7 @@ func (s *service) selectedAreaCodes(ctx context.Context, q url.Values) ([]string
 		return strings.Split(codes, ","), nil
 	}
 	if region := q.Get("region"); region != "" {
-		raw, err := s.get(ctx, "/regions", nil)
+		raw, err := s.areaCatalogue(ctx, "/regions")
 		if err != nil {
 			return nil, err
 		}
@@ -154,7 +154,7 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	if localSort {
 		q.Del("sort")
 		q.Del("order")
-		q.Set("limit", strconvForNodeScan())
+		q.Set("limit", fmt.Sprint(maxLimit))
 		scope["sort"] = "lastHeardInArea"
 		scope["order"] = orDefault(a.str("order"), "desc")
 	}
@@ -256,4 +256,3 @@ func (s *service) searchNodesWithArea(ctx context.Context, a args, q url.Values,
 	return env, nil
 }
 
-func strconvForNodeScan() string { return fmt.Sprint(maxLimit) }
