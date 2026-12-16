@@ -7,7 +7,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -293,15 +292,4 @@ type Reader interface {
 	// GetNodeReach says where flood packets whose first hop is the node were heard. Nil when the
 	// node is unknown, ErrNodeWithoutPosition when it cannot be placed.
 	GetNodeReach(ctx context.Context, q NodeReachQuery) (*NodeReach, error)
-}
-
-// ErrPayloadBreakdownWindowUnsupported means a reader cannot execute a bounded
-// payload breakdown. Wrappers must propagate it instead of broadening the read.
-var ErrPayloadBreakdownWindowUnsupported = errors.New("bounded payload breakdown is not supported by this reader")
-
-// PayloadBreakdownWindowReader is the optional bounded payload rollup capability.
-// Existing Reader implementations keep their unbounded method; bounded callers
-// must not silently fall back to an unbounded query.
-type PayloadBreakdownWindowReader interface {
-	GetStatsPayloadBreakdownWindow(ctx context.Context, iatas []string, since, until time.Time) ([]PayloadBreakdownItem, error)
 }
