@@ -596,7 +596,7 @@ func TestParseWhen(t *testing.T) {
 			t.Errorf("%s: got %d %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "soon", "24", "-5h", "1767225600000"} {
+	for _, bad := range []string{"", "soon", "24", "-5h", "1767225600000", "99999w", "99999d"} {
 		if _, err := parseWhen("since", bad, now); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
