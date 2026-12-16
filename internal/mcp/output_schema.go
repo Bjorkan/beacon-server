@@ -1,0 +1,65 @@
+// Copyright 2026 Beacon Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package mcp
+
+import "maps"
+
+// Keep the shared envelope and specialize only stable fields. Optional fields
+// can be omitted by projection, compact output, or absent upstream values.
+func outputSchema(name string) map[string]any {
+	schema := maps.Clone(envelopeSchema)
+	properties := maps.Clone(envelopeSchema["properties"].(map[string]any))
+	schema["properties"] = properties
+	str := func(desc string) map[string]any { return map[string]any{"type":"string","description":desc} }
+	integer := func(desc string) map[string]any { return map[string]any{"type":"integer","description":desc} }
+	obj := func(props map[string]any) map[string]any { return map[string]any{"type":"object","properties":props} }
+	list := func(props map[string]any) map[string]any { return map[string]any{"type":"array","items":obj(props)} }
+	switch name {
+	case "beacon_search_nodes":
+		properties["data"] = list(map[string]any{
+			"id":str("Node UUID"),
+			"lastSeen":str("Global last seen, ISO 8601 UTC"),
+			"lastHeardInArea":map[string]any{"type":[]string{"string","null"},"description":"Latest hearing in the selected area; unknown if none reported."},
+			"locationMatch":str("Membership based on advertised coordinates and configured border, not hearing history"),
+		})
+	case "beacon_search_observers":
+		properties["data"] = list(map[string]any{
+			"id":str("Observer UUID"),
+			"observerType":str("Open-ended observer software type"),
+		})
+	case "beacon_search_packets":
+		properties["data"] = list(map[string]any{
+			"packetHash":str("Packet identity; may repeat across observation backfill rows"),
+			"observationId":integer("Observation identity in backfill mode"),
+			"observationCount":integer("Stored hearings for this packet, not number of returned rows"),
+		})
+	case "beacon_get_network_overview":
+		properties["data"] = obj(map[string]any{
+			"overview":obj(map[string]any{
+				"totalPackets":integer("Sum of distinct packet hashes per complete hour, not globally distinct"),
+				"totalObservations":integer("Number of hearings"),
+				"windowHours":integer("Complete hours contributing to totals"),
+			}),
+			"quality":obj(map[string]any{
+				"status":str("Temporal rollup completeness, not radio coverage"),
+				"packetCountType":str("Deduplication semantics"),
+			}),
+		})
+	case "beacon_get_stats_series":
+		properties["data"] = obj(map[string]any{
+			"since":str("Effective UTC window start"),
+			"until":str("Effective UTC exclusive window end"),
+			"coverage":obj(map[string]any{
+				"completeHours":integer("Hours contributing values"),
+				"partialHours":integer("Incomplete rollups"),
+				"missingHours":integer("Missing hours; not zero activity"),
+			}),
+			"summary":obj(map[string]any{
+				"observations":integer("Hearings in complete hours"),
+				"uniquePackets":integer("Sum of per-hour distinct hashes"),
+			}),
+		})
+	}
+	return schema
+}
