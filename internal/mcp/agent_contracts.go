@@ -129,9 +129,10 @@ func (s *service) validateAreaCodes(ctx context.Context, codes string, position 
 func (s *service) validateAreaSides(ctx context.Context, a, b string, position bool) error {
 	left := map[string]bool{}
 	for _, code := range strings.Split(a, ",") {
-		left[code] = true
+		left[strings.ToUpper(strings.TrimSpace(code))] = true
 	}
 	for _, code := range strings.Split(b, ",") {
+		code = strings.ToUpper(strings.TrimSpace(code))
 		if left[code] {
 			return errInvalid("The two sides must be disjoint; %q occurs on both.", code)
 		}
