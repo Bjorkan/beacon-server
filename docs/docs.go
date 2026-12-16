@@ -7333,12 +7333,6 @@ const docTemplate = `{
                         "description": "Start of window epoch ms (default last 24h)",
                         "name": "since",
                         "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Exclusive end epoch ms, rounded down to a UTC hour; bounded reads include complete hours only",
-                        "name": "until",
-                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -7351,20 +7345,8 @@ const docTemplate = `{
                             }
                         }
                     },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.APIError"
-                        }
-                    },
                     "500": {
                         "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.APIError"
-                        }
-                    },
-                    "501": {
-                        "description": "The reader does not support bounded payload breakdowns",
                         "schema": {
                             "$ref": "#/definitions/internal_api_handlers.APIError"
                         }
@@ -11743,10 +11725,6 @@ const docTemplate = `{
                     "$ref": "#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.PacketLatestObserver"
                 },
                 "observationCount": {
-                    "type": "integer"
-                },
-                "observationId": {
-                    "description": "backfill only: ID of the observation represented by this row",
                     "type": "integer"
                 },
                 "packetHash": {
