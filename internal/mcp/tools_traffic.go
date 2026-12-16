@@ -23,11 +23,11 @@ func trafficTools() []*tool {
 	return []*tool{
 		{
 			name: "beacon_search_packets", title: "Search packets",
-			desc: "List recent packets, newest first, filtered by area, payload type, route type, scope, time or hash prefix. Each row is one packet with how many observers heard it. For one packet's full detail use beacon_get_packet.",
+			desc: "List recent packets, newest first, filtered by area, payload type, route type, scope, time or hash prefix. Normal search returns one row per packet. Backfill returns observation rows (a packet can appear more than once); continue with page.nextAfterObservationId. For one packet's full detail use beacon_get_packet.",
 			args: with(areaArgs,
 				arg{name: "payloadType", kind: "string", enum: payloadTypes, desc: "Payload type: advert, grp_txt (channel message), grp_data, txt_msg (direct message), request, response, anon_req (anonymous request), ack, path, trace, multipart, control, raw_custom."},
 				arg{name: "routeType", kind: "string", enum: []string{"transport_flood", "flood", "direct", "transport_direct"}, desc: "Route type."},
-				arg{name: "scope", kind: "string", desc: "Transport scope name, e.g. #bc."},
+				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				arg{name: "hashPrefix", kind: "string", desc: "Start of a packet hash, 4-16 hex characters."},
 				arg{name: "afterObservationId", kind: "integer", min: 1, desc: "Catch up instead of searching: packets with observations newer than this observation ID. Not with since, until, hashPrefix or cursor."},
 				argSince, argUntil, argLimit, argCursor, argDetail),
@@ -49,11 +49,16 @@ func trafficTools() []*tool {
 						q.Set("routeType", routeTypeIDs[v])
 					}
 					scope["afterObservationId"] = a.integer("afterObservationId", 0)
+					scope["countType"] = "observations"
+					q.Set("limit", strconv.Itoa(a.limit()+1))
+					if err := s.validateAreaQuery(ctx, q); err != nil {
+						return nil, err
+					}
 					raw, err := s.get(ctx, "/packets/backfill", q)
 					if err != nil {
 						return nil, err
 					}
-					return respondList(raw, a, scope, "packet(s)")
+					return backfillResult(raw, a, scope)
 				}
 				if err := window(a, q, scope, 0, false); err != nil {
 					return nil, err
@@ -66,6 +71,9 @@ func trafficTools() []*tool {
 				setStr(a, q, "hashPrefix", "hashPrefix")
 				if v := a.str("routeType"); v != "" {
 					q.Set("routeType", routeTypeIDs[v])
+				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
 				}
 				raw, err := s.get(ctx, "/packets", q)
 				if err != nil {
@@ -145,8 +153,8 @@ func trafficTools() []*tool {
 		},
 		{
 			name: "beacon_list_channels", title: "List channels",
-			desc: "Public group channels seen on the mesh, with message counts and whether this server can decrypt them. Use the id with beacon_search_messages. Different channels can share one hash byte.",
-			args: with(areaArgs,
+			desc: "Public group channels seen on the mesh, with message counts and whether this server can decrypt them. Filter by IATA, not region. Names can be absent for unknown channels. Use the id with beacon_search_messages. Different channels can share one hash byte.",
+			args: with([]arg{argIATA},
 				arg{name: "decryptable", kind: "boolean", desc: "true for channels this server can decrypt, false for the rest."},
 				arg{name: "hash", kind: "string", desc: "Single-byte channel hash in hex, e.g. 1a."},
 				argLimit, argCursor, argDetail),
@@ -155,15 +163,15 @@ func trafficTools() []*tool {
 				if err := area(a, q, scope); err != nil {
 					return nil, err
 				}
-				if a.has("region") {
-					return nil, errInvalid("Channels filter by iata only.")
-				}
 				if err := applyCursor(a, q); err != nil {
 					return nil, err
 				}
 				setStr(a, q, "hash", "hash")
 				if v, ok := a.boolean("decryptable"); ok {
 					q.Set("keyKnown", strconv.FormatBool(v))
+				}
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
 				}
 				raw, err := s.get(ctx, "/channels", q)
 				if err != nil {
@@ -178,7 +186,7 @@ func trafficTools() []*tool {
 			args: with(areaArgs,
 				arg{name: "channelId", kind: "integer", min: 1, desc: "Channel ID from beacon_list_channels."},
 				arg{name: "channelHash", kind: "string", desc: "Single-byte channel hash in hex. Not together with channelId."},
-				arg{name: "scope", kind: "string", desc: "Transport scope name, e.g. #bc."},
+				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				arg{name: "afterId", kind: "integer", min: 1, desc: "Catch up instead of searching: messages newer than this message ID, oldest first. Takes area and scope only."},
 				argSince, argLimit, argCursor, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
@@ -195,7 +203,10 @@ func trafficTools() []*tool {
 					q.Set("afterId", strconv.Itoa(a.integer("afterId", 0)))
 					setStr(a, q, "scope", "scope")
 					scope["afterId"] = a.integer("afterId", 0)
-					raw, err := s.get(ctx, "/messages/backfill", q)
+					if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
+				raw, err := s.get(ctx, "/messages/backfill", q)
 					if err != nil {
 						return nil, err
 					}
@@ -213,6 +224,9 @@ func trafficTools() []*tool {
 				}
 				setStr(a, q, "channelHash", "channelHash")
 				setStr(a, q, "scope", "scope")
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
 				raw, err := s.get(ctx, "/messages", q)
 				if err != nil {
 					return nil, err
@@ -340,6 +354,9 @@ func trafficTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
+				if err := s.validateAreaSides(ctx, from, to, true); err != nil {
+					return nil, err
+				}
 				hours := a.integer("hours", 24)
 				q := url.Values{"fromIata": {from}, "toIata": {to}, "hours": {strconv.Itoa(hours)}, "limit": {strconv.Itoa(a.integer("limit", 15))}}
 				raw, err := s.get(ctx, "/routes/carriers", q)
@@ -388,6 +405,9 @@ func trafficTools() []*tool {
 				}
 				sideB, err := sideCodes(a, "sideB", 20)
 				if err != nil {
+					return nil, err
+				}
+				if err := s.validateAreaSides(ctx, sideA, sideB, false); err != nil {
 					return nil, err
 				}
 				hours := a.integer("hours", 24)
@@ -520,7 +540,7 @@ func trafficTools() []*tool {
 			desc: "Trace and ping runs seen in an area, newest first. A trace is a packet sent along a path to measure each hop. Use the traceTag with beacon_get_trace.",
 			args: with(areaArgs,
 				arg{name: "type", kind: "string", enum: []string{"TRACE", "PING"}, desc: "TRACE (multi-hop) or PING. Default both."},
-				arg{name: "scope", kind: "string", desc: "Transport scope name, e.g. #bc."},
+				arg{name: "scope", kind: "string", desc: "Exact case-sensitive transport scope name, e.g. #bc."},
 				argSince, argUntil, argLimit, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{"limit": {strconv.Itoa(a.limit())}}, map[string]any{}
@@ -532,6 +552,9 @@ func trafficTools() []*tool {
 				}
 				setStr(a, q, "type", "type")
 				setStr(a, q, "scope", "scope")
+				if err := s.validateAreaQuery(ctx, q); err != nil {
+					return nil, err
+				}
 				raw, err := s.get(ctx, "/traces", q)
 				if err != nil {
 					return nil, err
