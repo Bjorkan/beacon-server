@@ -332,3 +332,110 @@ func normalizeToolTimes(key string, v any) any {
 	}
 	return v
 }
+
+
+// compactStatsSeries retains the original window summary. Calendar-day
+// values are sums of complete hourly buckets, not distinct daily counts.
+func compactStatsSeries(env *envelope, a args) {
+	data, ok := env.Data.(map[string]any)
+	if !ok {
+		return
+	}
+	hours, ok := data["hours"].([]any)
+	if !ok {
+		return
+	}
+	include, set := a.boolean("includeSeries")
+	if set && !include {
+		delete(data, "hours")
+		data["seriesIncluded"] = false
+		return
+	}
+	if a.str("interval") != "24h" {
+		data["interval"] = "1h"
+		return
+	}
+	days := []any{}
+	var day map[string]any
+	var values map[string]any
+	var current string
+	var complete, missing, partial int
+	finish := func() {
+		if day == nil {
+			return
+		}
+		day["completeHours"], day["missingHours"], day["partialHours"] = complete, missing, partial
+		day["requestedHours"] = complete+missing+partial
+		switch {
+		case complete == 0 && partial == 0:
+			day["status"] = "missing"
+		case missing+partial > 0 || complete == 0:
+			day["status"] = "partial"
+		default:
+			day["status"] = "complete"
+		}
+		if complete > 0 {
+			for _, prefix := range []string{"snr","rssi"} {
+				n,_ := values[prefix+"Samples"].(float64)
+				if n > 0 {
+					sum,_ := values[prefix+"Sum"].(float64)
+					values[prefix+"Avg"] = sum/n
+				} else {
+					values[prefix+"Avg"] = nil
+				}
+			}
+			day["values"] = values
+		} else {
+			day["values"] = nil
+		}
+		days = append(days,day)
+	}
+	for _, v := range hours {
+		row,_ := v.(map[string]any)
+		var t time.Time
+		switch raw := row["hour"].(type) {
+		case json.Number:
+			ms,err := raw.Int64()
+			if err != nil { continue }
+			t = time.UnixMilli(ms).UTC()
+		case string:
+			parsed,err := time.Parse(time.RFC3339Nano,raw)
+			if err != nil { continue }
+			t = parsed.UTC()
+		default:
+			continue
+		}
+		key := t.Format("2006-01-02")
+		if key != current {
+			finish()
+			current = key
+			day = map[string]any{"day":key}
+			values = map[string]any{}
+			complete,missing,partial = 0,0,0
+		}
+		switch row["status"] {
+		case "complete":
+			complete++
+			hourValues,_ := row["values"].(map[string]any)
+			for _, k := range []string{"observations","uniquePackets","scopedPackets","snrSum","snrSamples","rssiSum","rssiSamples"} {
+				if n, ok := hourValues[k].(json.Number); ok {
+					old,_ := values[k].(float64)
+					values[k] = old+jsonNum(n)
+				}
+			}
+			if n,ok := hourValues["activeObservers"].(json.Number); ok {
+				old,_ := values["observerHours"].(float64)
+				values["observerHours"] = old+jsonNum(n)
+			}
+		case "partial":
+			partial++
+		default:
+			missing++
+		}
+	}
+	finish()
+	delete(data,"hours")
+	data["days"] = days
+	data["interval"] = "24h"
+	env.Notes = append(env.Notes,"Daily buckets group requested UTC hours only; a complete partial calendar day may have fewer than 24 requested hours. Packet counts sum hourly distinct hashes; observerHours sums active observers per complete hour.")
+}
