@@ -170,7 +170,22 @@ func networkTools() []*tool {
 				}
 				out := map[string]any{}
 				for _, part := range [][2]string{{"overview", "/stats/overview"}, {"nodeTypes", "/stats/node-types"}, {"payloadTypes", "/stats/payload-breakdown"}} {
-					raw, err := s.get(ctx, part[1], q)
+					readQuery := q
+					if part[0] == "payloadTypes" {
+						// Pin the start to the overview window. The REST breakdown
+						// has no until parameter; quality metadata declares that limitation.
+						overview, _ := out["overview"].(map[string]any)
+						readQuery = cloneQuery(q)
+						switch v := overview["since"].(type) {
+						case string:
+							if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+								readQuery.Set("since", strconv.FormatInt(t.UnixMilli(), 10))
+							}
+						case json.Number:
+							readQuery.Set("since", v.String())
+						}
+					}
+					raw, err := s.get(ctx, part[1], readQuery)
 					if err != nil {
 						return nil, err
 					}
@@ -183,7 +198,11 @@ func networkTools() []*tool {
 				overview, _ := out["overview"].(map[string]any)
 				summary := fmt.Sprintf("Last 24 requested rolled hours; %d hours included. Packet counts sum hourly distinct hashes; observations count each hearing. Node types use historical area associations.", int(jsonNum(overview["windowHours"])))
 				addOverviewQuality(out)
-				return &envelope{Data: out, Scope: scope, Summary: summary}, nil
+				notes := []string{"Overview and payload breakdown are separate reads. Payload breakdown starts at overview.since but its upper boundary is not independently exposed by REST. Node types have no time filter."}
+				if quality, ok := out["quality"].(map[string]any); ok && quality["payloadTotalMatchesOverview"] == false {
+					notes = append(notes, "Payload observation total differs from overview; do not treat these as one consistent snapshot.")
+				}
+				return &envelope{Data: out, Scope: scope, Summary: summary, Notes: notes}, nil
 			},
 		},
 		{
@@ -326,6 +345,14 @@ func networkTools() []*tool {
 }
 
 // statWindow answers the stats reads that need both ends of a time window; since defaults to 24h ago.
+func cloneQuery(q url.Values) url.Values {
+	copy := make(url.Values, len(q))
+	for k, values := range q {
+		copy[k] = append([]string(nil), values...)
+	}
+	return copy
+}
+
 func statWindow(ctx context.Context, s *service, a args, path, summary string) (*envelope, error) {
 	q, scope := url.Values{}, map[string]any{}
 	if err := area(a, q, scope); err != nil {
