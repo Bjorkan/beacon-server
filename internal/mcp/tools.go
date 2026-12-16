@@ -132,7 +132,28 @@ func (t *tool) inputSchema() map[string]any {
 // tool definition with each model request; the fields are described once, in the server instructions.
 var envelopeSchema = map[string]any{
 	"type":       "object",
-	"properties": map[string]any{"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}}},
+	"properties": map[string]any{
+		"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}},
+		"summary": map[string]any{"type": "string"},
+		"scope": map[string]any{"type": "object"},
+		"data": map[string]any{},
+		"page": map[string]any{"type": "object", "properties": map[string]any{
+			"hasMore": map[string]any{"type": "boolean"},
+			"nextCursor": map[string]any{"type": "string"},
+			"truncated": map[string]any{"type": "boolean"},
+			"returnedCount": map[string]any{"type": "integer"},
+			"totalCount": map[string]any{"type": "integer"},
+			"nextAfterObservationId": map[string]any{"type": "integer"},
+		}, "required": []string{"hasMore"}},
+		"candidates": map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+		"links": map[string]any{"type": "object"},
+		"notes": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"error": map[string]any{"type": "object", "properties": map[string]any{
+			"code": map[string]any{"type": "string"},
+			"message": map[string]any{"type": "string"},
+			"retryAfterSeconds": map[string]any{"type": "integer"},
+		}, "required": []string{"code", "message"}},
+	},
 	"required":   []string{"status"},
 }
 
@@ -250,7 +271,14 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 		c = callerFrom(req.Extra.Header)
 	}
 	raw, answered := chosen(t, req)
-	env, err := s.runTool(ctx, t, c, raw)
+	// Treat echoed request state as untrusted. Re-resolve the original arguments,
+	// then accept a choice only if it belongs to the currently offered candidates.
+	env, err := s.runTool(ctx, t, c, req.Params.Arguments)
+	if err == nil && answered {
+		if validChoice(t, env, req) {
+			env, err = s.runTool(ctx, t, c, raw)
+		}
+	}
 	if err == nil && !answered {
 		if ask := askWhich(t, env, req); ask != nil {
 			metrics.MCPToolCalls.WithLabelValues(t.name, "asked").Inc()
@@ -305,6 +333,11 @@ func (s *service) runTool(ctx context.Context, t *tool, c caller, raw json.RawMe
 	if env.Status == "" {
 		env.Status = "ok"
 	}
+	if env.Status == "ok" {
+		if err := projectRows(env, a); err != nil {
+			return nil, err
+		}
+	}
 	return env, nil
 }
 
@@ -347,13 +380,16 @@ func area(a args, q url.Values, scope map[string]any) error {
 			}
 			codes = append(codes, code)
 		}
+		if len(codes) == 0 {
+			return errInvalid("Give at least one IATA code.")
+		}
 		if len(codes) > 50 {
 			return errInvalid("Give at most 50 IATA codes.")
 		}
 		q.Set("iatas", strings.Join(codes, ","))
 		scope["iata"] = codes
 	}
-	if v := a.str("region"); v != "" {
+	if v := strings.ToLower(a.str("region")); v != "" {
 		q.Set("region", v)
 		scope["region"] = v
 	}
@@ -491,7 +527,26 @@ func (s *service) registerTools() {
 func allTools() []*tool {
 	var all []*tool
 	for _, group := range [][]*tool{networkTools(), entityTools(), trafficTools(), moreTools(), apiTools()} {
-		all = append(all, group...)
+		for _, t := range group {
+			for _, a := range t.args {
+				switch a.name {
+				case "node", "observer", "nodeA", "nodeB", "observerA", "observerB":
+					t.args = append(t.args, arg{name: "onAmbiguous", kind: "string", enum: []string{"return_candidates", "ask_user"}, desc: "Default return_candidates. ask_user requests interactive elicitation if supported."})
+				}
+				if t.args[len(t.args)-1].name == "onAmbiguous" {
+					break
+				}
+			}
+			switch t.name {
+			case "beacon_search_nodes", "beacon_search_observers":
+				t.args = append(t.args, arg{name: "fields", kind: "string", desc: "Optional comma-separated top-level fields; identity fields are retained."})
+			}
+			switch t.name {
+			case "beacon_search_nodes", "beacon_search_observers", "beacon_search_packets", "beacon_get_network_breakdown":
+				t.args = append(t.args, arg{name: "summaryOnly", kind: "boolean", desc: "Omit data rows; retain summary, scope, page and notes. Not a total count."})
+			}
+			all = append(all, t)
+		}
 	}
 	return all
 }
@@ -502,6 +557,10 @@ const choiceKey = "choice"
 // The retry carries the answer; the server keeps no state in between.
 func askWhich(t *tool, env *envelope, req *sdk.CallToolRequest) *sdk.CallToolResult {
 	if env == nil || env.Status != "ambiguous" || env.choiceArg == "" || len(env.Candidates) < 2 {
+		return nil
+	}
+	a, err := t.parse(req.Params.Arguments)
+	if err != nil || a.str("onAmbiguous") != "ask_user" {
 		return nil
 	}
 	caps := req.ClientCapabilities()
@@ -569,4 +628,64 @@ func chosen(t *tool, req *sdk.CallToolRequest) (json.RawMessage, bool) {
 		return raw, true
 	}
 	return out, true
+}
+
+
+// validChoice verifies a fresh candidate set instead of trusting client-supplied state.
+func validChoice(t *tool, env *envelope, req *sdk.CallToolRequest) bool {
+	a, err := t.parse(req.Params.Arguments)
+	if err != nil || a.str("onAmbiguous") != "ask_user" || env == nil ||
+		env.Status != "ambiguous" || env.choiceArg == "" || req.Params.RequestState != env.choiceArg {
+		return false
+	}
+	answer, ok := req.Params.InputResponses[choiceKey].(*sdk.ElicitResult)
+	if !ok || answer == nil || answer.Action != "accept" {
+		return false
+	}
+	id, _ := answer.Content["id"].(string)
+	if !uuidSpec.MatchString(id) {
+		return false
+	}
+	for _, candidate := range env.Candidates {
+		if candidate["id"] == id {
+			return true
+		}
+	}
+	return false
+}
+
+// projectRows is deliberately limited to list identity fields, not path or
+// evidence results. Callers must explicitly ask to omit data.
+func projectRows(env *envelope, a args) error {
+	if spec := a.str("fields"); spec != "" {
+		keys := map[string]bool{"id": true, "name": true, "displayName": true, "nodeTypeName": true}
+		for _, k := range strings.Split(spec, ",") {
+			k = strings.TrimSpace(k)
+			if !fieldName.MatchString(k) {
+				return errInvalid("fields must contain comma-separated field names.")
+			}
+			keys[k] = true
+		}
+		if rows, ok := env.Data.([]any); ok {
+			for i, v := range rows {
+				row, ok := v.(map[string]any)
+				if !ok {
+					continue
+				}
+				out := map[string]any{}
+				for k, value := range row {
+					if keys[k] {
+						out[k] = value
+					}
+				}
+				rows[i] = out
+			}
+			env.Notes = append(env.Notes, "Only requested and identity fields are shown. Omitted fields are not evidence of absence.")
+		}
+	}
+	if summary, _ := a.boolean("summaryOnly"); summary {
+		env.Data = nil
+		env.Notes = append(env.Notes, "Data rows omitted at the caller's request; the summary is not necessarily a total count.")
+	}
+	return nil
 }
