@@ -95,6 +95,11 @@ func newTool[In normalizedInput](name, title, description string, run func(conte
 			property.Extra = map[string]any{"x-mcp-header": "Operation"}
 		}
 	}
+	for _, name := range schema.Required {
+		if p := schema.Properties[name]; p != nil && p.Type == "string" {
+			p.MinLength = ptr(1)
+		}
+	}
 	for _, constraint := range constraints {
 		property := schema.Properties[constraint.name]
 		if property == nil {

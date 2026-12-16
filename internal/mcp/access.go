@@ -110,7 +110,7 @@ func matchKey(keys []keyEntry, header string) (keyEntry, bool) {
 	return hit, found == 1
 }
 
-// originAllowed passes requests with no Origin (anything that is not a browser), same-host ones, the
+// originAllowed passes requests with no Origin, same-origin ones, the
 // web app's, and configured extras. It stops other sites' pages driving the endpoint from a browser.
 func (s *service) originAllowed(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
@@ -121,11 +121,20 @@ func (s *service) originAllowed(r *http.Request) bool {
 	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return false
 	}
-	if strings.EqualFold(u.Host, r.Host) {
-		return true
-	}
 	o := strings.ToLower(u.Scheme + "://" + u.Host)
 	if s.webURL != "" && o == strings.ToLower(s.webURL) {
+		return true
+	}
+	// A reverse proxy may terminate TLS. Only an explicitly configured
+	// origin is trusted for that case; never trust a client-supplied
+	// X-Forwarded-Proto. If the configured web origin names this host,
+	// it is authoritative instead of the proxy's internal HTTP scheme.
+	web, _ := url.Parse(s.webURL)
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if strings.EqualFold(u.Host, r.Host) && (web == nil || !strings.EqualFold(web.Host, r.Host)) && u.Scheme == scheme {
 		return true
 	}
 	for _, allowed := range s.cfg.AllowedOrigins {
