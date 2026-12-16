@@ -6,6 +6,7 @@ package mcp
 import (
 	"context"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -173,5 +174,36 @@ func TestEventURIs(t *testing.T) {
 		if got := eventURI(evt); got != want {
 			t.Errorf("%s: got %q, want %q", evt.Type, got, want)
 		}
+	}
+}
+
+func TestComparisonSupportsSuccessiveInteractiveChoices(t *testing.T) {
+	f := newFakeReads()
+	f.json("/nodes", `{"items":[{"id":"`+nodeA+`","name":"North"},{"id":"`+nodeB+`","name":"South"}]}`)
+	f.json("/nodes/"+nodeA, `{"id":"`+nodeA+`"}`)
+	f.json("/nodes/"+nodeB, `{"id":"`+nodeB+`"}`)
+	f.json("/nodes/"+nodeA+"/activity", `{}`)
+	f.json("/nodes/"+nodeB+"/activity", `{}`)
+	srv := newTestServer(t, testConfig(t, nil), f)
+	var asked atomic.Int32
+	c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, &sdk.ClientOptions{
+		ElicitationHandler: func(_ context.Context, _ *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
+			id := nodeA
+			if asked.Add(1) > 1 {
+				id = nodeB
+			}
+			return &sdk.ElicitResult{Action: "accept", Content: map[string]any{"id": id}}, nil
+		},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cs, err := c.Connect(ctx, &sdk.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	env, res := call(t, cs, "beacon_compare_nodes", map[string]any{"nodeA": "ridge", "nodeB": "hill", "onAmbiguous": "ask_user"})
+	if res.IsError || env.Status != "ok" || asked.Load() != 2 || env.Scope["nodeAId"] != nodeA || env.Scope["nodeBId"] != nodeB {
+		t.Fatalf("comparison: asked=%d env=%+v", asked.Load(), env)
 	}
 }

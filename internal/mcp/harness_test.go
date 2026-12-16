@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -132,6 +133,13 @@ func call(t *testing.T, cs *sdk.ClientSession, name string, arguments map[string
 	var env envelope
 	if err := json.Unmarshal([]byte(text.Text), &env); err != nil {
 		t.Fatalf("%s: envelope: %v\n%s", name, err, text.Text)
+	}
+	// Both representations are part of the tool contract; compare decoded JSON
+	// instead of depending on key order or the SDK's concrete map type.
+	body, err := json.Marshal(res.StructuredContent)
+	var structured, textual any
+	if err != nil || json.Unmarshal(body, &structured) != nil || json.Unmarshal([]byte(text.Text), &textual) != nil || !reflect.DeepEqual(structured, textual) {
+		t.Fatalf("%s: structured content differs from text: %s vs %s", name, body, text.Text)
 	}
 	for _, block := range res.Content[1:] {
 		link, ok := block.(*sdk.ResourceLink)

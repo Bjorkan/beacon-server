@@ -68,3 +68,14 @@ Validation limitation: this environment still cannot resolve GitHub for cloning 
 - Physical and hearing-filtered searches now disclose incomplete candidate scans in summary and scope. Complete-set-only local sorting remains bounded, not a sampled global ranking. Each physical call reads up to four distinct borders; scalable search remains an upstream concern.
 - Packet observation backfill is explicitly single-batch/non-pageable. Existing REST accepts zero via integer parsing; no observation checkpoint is fabricated. Message catch-up is separate.
 - Validated overview window span; summaryOnly already suppresses data for every supported breakdown mode through the shared projection path.
+
+## Deep-review remediation
+
+- Pin the resolved UUID in node-packet and observer-advert continuations; retain original caller filters after an interactive choice. Existing entity-specific cursor chains without a pinned UUID must restart. Cursor digests still are not authorization tokens or immutable snapshots.
+- Preserve signed selections across successive elicitation rounds; validate decline/cancel receipts as well as accepted receipts. Comparisons expose resolved arguments on incomplete choices and validate both sides before fetching expensive details.
+- Validate overview resource areas, projection syntax and raw message channel filters before dispatch. Packet-prefix candidates explicitly disclose incomplete pages; raw-operation documentation describes the sanitized representation rather than promising byte-for-byte REST data.
+- Report overlapping area memberships. Daily statistics reject malformed, duplicate or non-contiguous hours, preserve maximum path entries, and report whether a bucket covers a full UTC day. Overview with no complete hours no longer claims that every hour is missing.
+- Share cursor encode/decode length limits. Add regression tests, including structured-content/text equality and successive interactive comparison choices.
+- CI now prints formatting diffs without relaxing the formatting gate. Full tests and protocol checks must pass before this draft can be approved.
+
+Remaining upstream work: durable observation IDs/checkpoints, commit-order-safe message replay, synchronized rollup revisions, database-side physical searches, and stable pagination over mutable datasets. Process-local signed receipts still require a single instance or affinity. The SDK was upgraded from v1.9.0 to v1.9.1 in the PR; this is a dependency change. Compact output is applied after REST reads and cannot bypass upstream read size limits.

@@ -39,7 +39,20 @@ func outputSchema(name string) map[string]any {
 			"id":           str("Observer UUID"),
 			"observerType": str("Open-ended observer software type"),
 		})
+	case "beacon_search_messages":
+		properties["scope"] = obj(map[string]any{
+			"nextAfterId":           integer("Last delivered message ID; not a commit-safe replay checkpoint"),
+			"additionalRowsExist":   map[string]any{"type": "boolean"},
+			"continuationAvailable": map[string]any{"type": "boolean"},
+		})
+		properties["data"] = list(map[string]any{
+			"id": integer("Message ID"),
+		})
 	case "beacon_search_packets":
+		properties["scope"] = obj(map[string]any{
+			"continuationAvailable": map[string]any{"type": "boolean"},
+			"additionalRowsExist":   map[string]any{"type": "boolean"},
+		})
 		properties["data"] = list(map[string]any{
 			"packetHash":       str("Packet identity; may repeat across observation backfill rows"),
 			"observationCount": integer("Stored hearings for this packet, not number of returned rows"),
