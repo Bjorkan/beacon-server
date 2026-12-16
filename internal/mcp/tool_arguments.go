@@ -33,12 +33,6 @@ func valueOr[T any](v *T, fallback T) T {
 
 func optionalBool(v *bool) (bool, bool) { return valueOr(v, false), v != nil }
 
-func trimStrings(values ...*string) {
-	for _, value := range values {
-		*value = strings.TrimSpace(*value)
-	}
-}
-
 func detailed(detail, fields string) bool { return detail == "detailed" || fields != "" }
 
 type listOptions struct {

@@ -19,9 +19,14 @@ func TestExactIntegerValidation(t *testing.T) {
 			t.Errorf("%s: %d, %v", raw, n, ok)
 		}
 	}
-	tool := testTool(t, "beacon_search_nodes")
-	if err := checkExactInput(tool, json.RawMessage(`{"limit":1.00000000000000001}`)); err == nil {
-		t.Fatal("fractional limit rounded to an integer")
+	cs := connect(t, newTestServer(t, testConfig(t, nil), newFakeReads()).URL, "")
+	for _, limit := range []json.Number{"1.00000000000000001", "9007199254740993"} {
+		if env, _ := call(t, cs, "beacon_search_nodes", map[string]any{"limit": limit}); env.Error == nil || env.Error.Code != codeInvalidArgument {
+			t.Fatalf("SDK accepted inexact limit %s: %+v", limit, env)
+		}
+	}
+	if env, _ := call(t, cs, "beacon_get_node", map[string]any{"node": "   "}); env.Error == nil || env.Error.Message != "node must not be empty." {
+		t.Fatalf("blank required argument: %+v", env)
 	}
 	for _, raw := range []any{json.Number("1.00000000000000001"), "9007199254740993"} {
 		if _, err := paramString(Param{Name: "limit", Type: "integer"}, raw); err == nil {
