@@ -118,7 +118,7 @@ func TestAllToolSchemasResolveAndRejectWrongOutput(t *testing.T) {
 		if _, err := tool.schema.Resolve(nil); err != nil {
 			t.Errorf("%s input schema: %v", tool.name, err)
 		}
-		validator, err := resolveSchema(outputSchema(tool.name))
+		validator, err := resolveOutput(tool.name)
 		if err != nil {
 			t.Fatalf("%s output schema: %v", tool.name, err)
 		}
@@ -132,7 +132,7 @@ func TestAllToolSchemasResolveAndRejectWrongOutput(t *testing.T) {
 			t.Errorf("%s accepted an invalid output status", tool.name)
 		}
 	}
-	validator, err := resolveSchema(outputSchema("beacon_search_nodes"))
+	validator, err := resolveOutput("beacon_search_nodes")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestSDKPreservesLargeIntegerOutput(t *testing.T) {
 	f.json("/nodes/"+nodeA+"/neighbors", `[{"id":"`+nodeB+`","counter":9007199254740993}]`)
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	_, res := call(t, cs, "beacon_call_operation", map[string]any{
-		"operation": "nodes.neighbors",
+		"operation":  "nodes.neighbors",
 		"parameters": map[string]any{"nodeId": nodeA},
 	})
 	if res.IsError {

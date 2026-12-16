@@ -115,7 +115,7 @@ func TestMultiReadToolReportsClippedText(t *testing.T) {
 }
 
 func TestOutputStatusContracts(t *testing.T) {
-	validator, err := resolveSchema(outputSchema("beacon_search_nodes"))
+	validator, err := resolveOutput("beacon_search_nodes")
 	if err != nil {
 		t.Fatal(err)
 	}

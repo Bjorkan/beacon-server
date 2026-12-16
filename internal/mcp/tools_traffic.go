@@ -103,7 +103,7 @@ func trafficTools() []*tool {
 			},
 			enumConstraint("payloadType", payloadTypes),
 			enumConstraint("routeType", []string{"transport_flood", "flood", "direct", "transport_direct"}),
-			intConstraint("afterObservationId", 0, 1<<53 - 1),
+			intConstraint("afterObservationId", 0, 1<<53-1),
 			intConstraint("limit", 1, maxLimit),
 			enumConstraint("detail", []string{"concise", "detailed"})),
 		newTool("beacon_get_packet", "Get a packet", "Packet header, decoded summary, scope, observers, signal and paths; brokers are MQTT sources.",
@@ -264,8 +264,8 @@ func trafficTools() []*tool {
 				}
 				return respondList(raw, listOptions{Limit: a.Limit, Detail: a.Detail}, scope, "message(s)")
 			},
-			intConstraint("channelId", 1, 1<<31 - 1),
-			intConstraint("afterId", 0, 1<<53 - 1),
+			intConstraint("channelId", 1, 1<<31-1),
+			intConstraint("afterId", 0, 1<<53-1),
 			intConstraint("limit", 1, maxLimit),
 			enumConstraint("detail", []string{"concise", "detailed"})),
 		newTool("beacon_search_routes", "Search routes", "Saved multi-hop routes or segments between hop hashes. Historical evidence, not current reachability.",

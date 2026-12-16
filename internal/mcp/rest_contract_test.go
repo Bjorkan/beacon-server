@@ -151,7 +151,7 @@ func TestCompositeAndDynamicReadsRejectMalformedRequiredData(t *testing.T) {
 
 func TestOutputSchemasRejectContradictoryStatusesAndEmptyObjects(t *testing.T) {
 	for _, tool := range allTools() {
-		validator, err := resolveSchema(outputSchema(tool.name))
+		validator, err := resolveOutput(tool.name)
 		if err != nil {
 			t.Fatalf("%s: %v", tool.name, err)
 		}
@@ -171,7 +171,7 @@ func TestOutputSchemasRejectContradictoryStatusesAndEmptyObjects(t *testing.T) {
 }
 
 func TestPageSchemaRequiresUsableContinuation(t *testing.T) {
-	validator, err := resolveSchema(outputSchema("beacon_search_nodes"))
+	validator, err := resolveOutput("beacon_search_nodes")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,5 +183,21 @@ func TestPageSchemaRequiresUsableContinuation(t *testing.T) {
 		if err := validateStructuredResult(validator, toResult(env)); err == nil {
 			t.Errorf("accepted unusable continuation: %+v", page)
 		}
+	}
+}
+
+func TestOutputContractErrorsNeverQuoteValues(t *testing.T) {
+	check, err := resolveOutput("beacon_get_route_evidence")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := "upstream-secret-value"
+	body := json.RawMessage(`{"status":"ok","summary":"x","data":{"route":"` + secret + `","items":[]}}`)
+	err = checkOutput(check.name, check.schema, body)
+	if err == nil {
+		t.Fatal("accepted a route that is not an object")
+	}
+	if strings.Contains(err.Error(), secret) || !strings.HasPrefix(err.Error(), "/") {
+		t.Fatalf("validation error is not a bare schema path: %q", err)
 	}
 }

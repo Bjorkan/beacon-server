@@ -19,9 +19,7 @@ func TestToolDefinitionsStaySmall(t *testing.T) {
 	}
 	body, _ := json.Marshal(res.Tools)
 	t.Logf("tool definitions: %d bytes", len(body))
-	// Status-specific output contracts add repeated schema bytes to each tool.
-	// Keep a hard catalogue budget while advertising those contracts.
-	if len(body) > 112<<10 {
+	if len(body) > 49<<10 {
 		t.Errorf("tool definitions are %d bytes; trim descriptions before adding more", len(body))
 	}
 	if len(instructions) > 3<<10 {

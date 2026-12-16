@@ -138,10 +138,10 @@ type traceOutput struct {
 	Packets  []map[string]any `json:"packets"`
 }
 
+// Continuation is reported in page, not in data.
 type routeEvidenceOutput struct {
-	Route   map[string]any   `json:"route"`
-	Items   []map[string]any `json:"items"`
-	HasMore bool             `json:"hasMore"`
+	Route map[string]any   `json:"route"`
+	Items []map[string]any `json:"items"`
 }
 
 type carriersOutput struct {

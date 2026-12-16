@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"maps"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -28,6 +29,7 @@ type tool struct {
 	title    string
 	desc     string
 	schema   *jsonschema.Schema
+	output   *jsonschema.Resolved // full private output contract, see outputSchema
 	err      error
 	register func(*service, *sdk.Tool)
 }
@@ -121,18 +123,19 @@ func newTool[In normalizedInput](name, title, description string, run func(conte
 			if len(res.InputRequests) != 0 {
 				return res, nil, nil
 			}
+			body, ok := res.StructuredContent.(json.RawMessage)
+			if !ok {
+				return toResult(&envelope{Status: "error", Error: &callError{Code: codeInternal, Message: "The server returned an invalid result."}}), nil, nil
+			}
+			if err := checkOutput(t.name, t.output, body); err != nil {
+				slog.ErrorContext(ctx, "mcp: tool result broke its status contract", "component", "mcp", "tool", t.name, "rule", err.Error())
+				return toResult(&envelope{Status: "error", Error: &callError{Code: codeInternal, Message: "The server returned an invalid result."}}), nil, nil
+			}
 			if res.IsError {
-				body, ok := res.StructuredContent.(json.RawMessage)
-				var result envelope
-				if !ok || json.Unmarshal(body, &result) != nil || result.Status != "error" || result.Error == nil ||
-					result.Error.Code == "" || result.Error.Message == "" || result.Data != nil || result.DataOmitted || len(result.Candidates) != 0 {
-					res = toResult(&envelope{Status: "error", Error: &callError{Code: codeInternal, Message: "The server returned an invalid error result."}})
-				}
 				return res, nil, nil
 			}
 			// Retain the bounded JSON and any resource link. The SDK validates
 			// the output and creates the normal text fallback.
-			body := res.StructuredContent
 			res.StructuredContent = nil
 			if len(res.Content) == 1 {
 				res.Content = nil
@@ -278,6 +281,26 @@ func callTypedTool[In normalizedInput](ctx context.Context, s *service, t *tool,
 	return toResult(env)
 }
 
+// schemaErrorPath keeps only the JSON pointer and failed keyword of an SDK
+// output validation error, such as "/properties/data: required". The rest of
+// the message can quote upstream values, which must not reach the logs.
+func schemaErrorPath(err error) string {
+	msg := err.Error()
+	i := strings.LastIndex(msg, "validating /")
+	if i < 0 {
+		return "unknown"
+	}
+	path := msg[i+len("validating "):]
+	if j := strings.Index(path, ": "); j >= 0 {
+		keyword := path[j+2:]
+		if k := strings.IndexAny(keyword, ": "); k >= 0 {
+			keyword = keyword[:k]
+		}
+		path = path[:j] + ": " + keyword
+	}
+	return path
+}
+
 func toolError(t *tool, err error) *sdk.CallToolResult {
 	var ce *callError
 	if !errors.As(err, &ce) {
@@ -309,7 +332,7 @@ func (s *service) toolCallMiddleware(ctx context.Context, method string, req sdk
 		}
 		// SDK output validation errors can include arbitrary upstream values.
 		// Do not return or log these values.
-		slog.ErrorContext(ctx, "mcp: SDK tool result validation failed", "tool", call.Params.Name)
+		slog.ErrorContext(ctx, "mcp: SDK tool result validation failed", "component", "mcp", "tool", call.Params.Name, "path", schemaErrorPath(err))
 		res = toResult(&envelope{Status: "error", Error: &callError{Code: codeInternal, Message: "The server returned a result that did not match its advertised schema."}})
 		err = nil
 	}

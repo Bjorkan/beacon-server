@@ -21,10 +21,13 @@ func (s *service) register(t *tool) (err error) {
 	if t.err != nil {
 		return fmt.Errorf("mcp: invalid schema for %s: %w", t.name, t.err)
 	}
+	if t.output, err = resolveOutputSchema(t.name); err != nil {
+		return fmt.Errorf("mcp: invalid output contract for %s: %w", t.name, err)
+	}
 	closed := false
 	t.register(s, &sdk.Tool{
 		Name: t.name, Title: t.title, Description: t.desc,
-		InputSchema: t.schema, OutputSchema: outputSchema(t.name),
+		InputSchema: t.schema, OutputSchema: envelopeSchema,
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closed},
 	})
 	s.tools = append(s.tools, t)

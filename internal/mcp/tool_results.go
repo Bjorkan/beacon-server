@@ -46,6 +46,7 @@ func toResult(env *envelope) *sdk.CallToolResult {
 		IsError:           env.Status == "error",
 	}
 }
+
 // respondList shapes a REST list answer (a page object or a bare array) into an envelope.
 func respondList(raw json.RawMessage, a listOptions, scope map[string]any, what string) (*envelope, error) {
 	if len(strings.TrimSpace(string(raw))) == 0 {

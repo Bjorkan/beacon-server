@@ -4,6 +4,8 @@
 package mcp
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -80,7 +82,7 @@ func resultDataSchema(name string) any {
 		list := arrayResult(resultModel[entityOutput]())
 		return map[string]any{"type": "object", "minProperties": 1,
 			"properties": map[string]any{"nodes": list, "observers": list},
-			"anyOf": []any{map[string]any{"required": []string{"nodes"}}, map[string]any{"required": []string{"observers"}}}}
+			"anyOf":      []any{map[string]any{"required": []string{"nodes"}}, map[string]any{"required": []string{"observers"}}}}
 	case "beacon_get_node":
 		return resultModel[nodeOutput]()
 	case "beacon_search_nodes":
@@ -147,27 +149,6 @@ func resultDataSchema(name string) any {
 	panic(fmt.Sprintf("missing MCP output contract for %s", name))
 }
 
-func statusBranch(status string, required []string, forbidden ...string) map[string]any {
-	properties := map[string]any{"status": map[string]any{"const": status}}
-	for _, name := range forbidden {
-		properties[name] = false
-	}
-	return map[string]any{"properties": properties, "required": required}
-}
-
-func resultPageSchema() map[string]any {
-	return map[string]any{
-		"allOf": []any{
-			resultModel[pageInfo](),
-			map[string]any{
-				"if":   map[string]any{"properties": map[string]any{"hasMore": map[string]any{"const": true}}},
-				"then": map[string]any{"required": []string{"nextCursor"}, "properties": map[string]any{"nextCursor": nonemptyText()}},
-				"else": map[string]any{"properties": map[string]any{"nextCursor": false}},
-			},
-		},
-	}
-}
-
 func allowsSummaryOnly(name string) bool {
 	switch name {
 	case "beacon_search_nodes", "beacon_search_observers", "beacon_search_packets", "beacon_get_network_breakdown":
@@ -176,36 +157,131 @@ func allowsSummaryOnly(name string) bool {
 	return false
 }
 
-// Disjoint status branches reject success without data, contradictory success
-// and error fields, and implicit omission. Keep wire names unchanged.
+var resultErrorCodes = []string{codeInvalidArgument, codeNotFound, codeDeadlineExceeded, codeTooLarge, codeExhausted, codeUnavailable, codeInternal}
+
+// envelopeSchema is the output schema every tool advertises. It is kept small
+// because clients send every tool definition with each model request; the
+// fields are described once, in the server instructions. The full per-tool
+// contract below is enforced on every result by checkOutput instead.
+var envelopeSchema = map[string]any{
+	"type":       "object",
+	"properties": map[string]any{"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}}},
+	"required":   []string{"status"},
+}
+
+// outputSchema is a tool's private output contract: the envelope fields and
+// the tool's success data model. Cross-field status rules are in
+// checkResultContract.
 func outputSchema(name string) map[string]any {
-	candidate := resultModel[entityOutput]()
-	if name == "beacon_get_packet" {
-		candidate = resultModel[packetOutput]()
-	}
 	properties := map[string]any{
-		"status":     map[string]any{"type": "string"},
+		"status":     map[string]any{"enum": []string{"ok", "not_found", "ambiguous", "error"}},
 		"summary":    nonemptyText(),
 		"reason":     nonemptyText(),
 		"data":       resultDataSchema(name),
 		"scope":      map[string]any{"type": "object"},
-		"page":       resultPageSchema(),
+		"page":       resultModel[pageInfo](),
+		"links":      map[string]any{"type": "object"},
 		"notes":      arrayResult(map[string]any{"type": "string"}),
-		"error":      map[string]any{"type": "object", "required": []string{"code", "message"}, "properties": map[string]any{"code": map[string]any{"enum": []string{codeInvalidArgument, codeNotFound, codeDeadlineExceeded, codeTooLarge, codeExhausted, codeUnavailable, codeInternal}}, "message": nonemptyText()}},
-		"candidates": map[string]any{"type": "array", "minItems": 1, "items": candidate},
+		"error":      map[string]any{"type": "object", "required": []string{"code", "message"}, "properties": map[string]any{"code": map[string]any{"enum": resultErrorCodes}, "message": nonemptyText()}},
+		"candidates": map[string]any{"type": "array", "minItems": 1, "items": objectResult()},
 	}
-	branches := []any{
-		statusBranch("ok", []string{"data", "summary"}, "error", "candidates", "dataOmitted"),
-		statusBranch("not_found", []string{"summary"}, "data", "error", "candidates", "dataOmitted"),
-		statusBranch("ambiguous", []string{"summary", "candidates"}, "data", "error", "dataOmitted"),
-		statusBranch("error", []string{"error"}, "data", "candidates", "dataOmitted"),
-	}
-	declined := statusBranch("ambiguous", []string{"summary", "reason"}, "data", "error", "candidates", "dataOmitted")
-	declined["properties"].(map[string]any)["reason"] = map[string]any{"const": "CHOICE_DECLINED"}
-	branches = append(branches, declined)
 	if allowsSummaryOnly(name) {
 		properties["dataOmitted"] = map[string]any{"const": true}
-		branches = append(branches, statusBranch("ok", []string{"summary", "dataOmitted"}, "data", "error", "candidates"))
 	}
-	return map[string]any{"type": "object", "properties": properties, "required": []string{"status"}, "oneOf": branches}
+	return map[string]any{"type": "object", "properties": properties, "required": []string{"status"}}
+}
+
+func resolveOutputSchema(name string) (*jsonschema.Resolved, error) {
+	body, err := json.Marshal(outputSchema(name))
+	if err != nil {
+		return nil, err
+	}
+	var parsed jsonschema.Schema
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, err
+	}
+	return parsed.Resolve(nil)
+}
+
+// checkOutput applies a tool's full output contract to one result body.
+// Errors carry only a schema path or rule name, never a result value.
+func checkOutput(name string, schema *jsonschema.Resolved, body json.RawMessage) error {
+	if schema == nil {
+		return errors.New("missing output contract")
+	}
+	var value any
+	if err := json.Unmarshal(body, &value); err != nil {
+		return errors.New("result is not JSON")
+	}
+	if err := schema.Validate(&value); err != nil {
+		return errors.New(schemaErrorPath(err))
+	}
+	return checkResultContract(name, body)
+}
+
+// checkResultContract enforces the status rules that the advertised schema
+// leaves out. Messages name the violated rule only, never a result value.
+func checkResultContract(name string, body json.RawMessage) error {
+	var env struct {
+		Status      string           `json:"status"`
+		Summary     string           `json:"summary"`
+		Reason      string           `json:"reason"`
+		Data        json.RawMessage  `json:"data"`
+		DataOmitted bool             `json:"dataOmitted"`
+		Page        *pageInfo        `json:"page"`
+		Candidates  []map[string]any `json:"candidates"`
+		Error       *callError       `json:"error"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return errors.New("result is not a JSON object")
+	}
+	hasData := len(env.Data) != 0 && string(env.Data) != "null"
+	if env.Status != "error" && env.Error != nil {
+		return fmt.Errorf("status %q carries an error", env.Status)
+	}
+	if env.Status != "ambiguous" && len(env.Candidates) != 0 {
+		return fmt.Errorf("status %q carries candidates", env.Status)
+	}
+	if env.Status != "ok" && (hasData || env.DataOmitted) {
+		return fmt.Errorf("status %q carries data", env.Status)
+	}
+	switch env.Status {
+	case "ok":
+		switch {
+		case env.Summary == "":
+			return errors.New("ok result without summary")
+		case env.DataOmitted && (hasData || !allowsSummaryOnly(name)):
+			return errors.New("dataOmitted is not valid here")
+		case !env.DataOmitted && !hasData:
+			return errors.New("ok result without data")
+		}
+	case "not_found":
+		if env.Summary == "" {
+			return errors.New("not_found result without summary")
+		}
+	case "ambiguous":
+		if env.Summary == "" {
+			return errors.New("ambiguous result without summary")
+		}
+		if len(env.Candidates) == 0 && env.Reason != "CHOICE_DECLINED" {
+			return errors.New("ambiguous result without candidates")
+		}
+		for _, c := range env.Candidates {
+			id, _ := c["id"].(string)
+			hash, _ := c["packetHash"].(string)
+			if id == "" && hash == "" {
+				return errors.New("candidate without identity")
+			}
+		}
+	case "error":
+		if env.Error == nil || env.Error.Message == "" || !slices.Contains(resultErrorCodes, env.Error.Code) {
+			return errors.New("error result without a known code and message")
+		}
+	default:
+		return errors.New("unknown status")
+	}
+	if p := env.Page; p != nil && p.HasMore != (p.NextCursor != "") {
+		return errors.New("page.hasMore and page.nextCursor disagree")
+	}
+	return nil
 }
