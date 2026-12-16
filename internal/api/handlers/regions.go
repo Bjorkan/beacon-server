@@ -225,8 +225,12 @@ func resolveRegionIATAs(ctx context.Context, regionID, regionSlug string, reader
 // respondRegionError reports an unknown or malformed region filter as 400 and a
 // failed lookup through respondReaderError.
 func respondRegionError(w http.ResponseWriter, err error) {
-	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
-		respondError(w, http.StatusBadRequest, err.Error())
+	if errors.Is(err, pgx.ErrNoRows) {
+		respondError(w, http.StatusNotFound, "Region not found. Use the region list to find a valid identifier.")
+		return
+	}
+	if errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
+		respondError(w, http.StatusBadRequest, "regionId must be a valid integer.")
 		return
 	}
 	respondReaderError(w, err, "internal server error")
