@@ -84,6 +84,13 @@ func New(o Options) http.Handler {
 			switch req.(type) {
 			case *sdk.ListToolsRequest, *sdk.ListPromptsRequest, *sdk.ListResourcesRequest, *sdk.ListResourceTemplatesRequest:
 				cache.TTLMs = 300000
+			case *sdk.ReadResourceRequest:
+				// Only embedded skill documents are immutable for this process.
+				if strings.HasPrefix(req.(*sdk.ReadResourceRequest).Params.URI, "skill://") {
+					cache.TTLMs = skillTTLMs
+				} else {
+					cache.TTLMs = 0
+				}
 			default:
 				cache.TTLMs = 0
 			}
@@ -104,7 +111,7 @@ func New(o Options) http.Handler {
 
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s.server }, &sdk.StreamableHTTPOptions{
 		Stateless:                    true,
-		JSONResponse:                 true,
+		JSONResponse:                 !s.cfg.Progress,
 		MaxRequestBodyBytes:          256 << 10,
 		PropagateRequestCancellation: true,
 		// The reverse proxy fronts this server, so the SDK's localhost check would only see the proxy.
