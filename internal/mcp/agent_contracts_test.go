@@ -318,29 +318,28 @@ func TestNoHubDoesNotAdvertiseSubscriptions(t *testing.T) {
 
 // The MCP facade must work against the original shared API, including its
 // lack of an upper payload-breakdown bound and observation checkpoints.
-func TestOverviewUsesOnlySupportedRESTWindow(t *testing.T) {
+func TestOverviewUsesOneConsistentSnapshot(t *testing.T) {
 	f := newFakeReads()
 	f.json("/iatas", `[{"iata":"JKG"}]`)
-	f.json("/stats/overview", `{"since":1767225600000,"until":1767312000000,"windowHours":23,"totalPackets":4,"totalObservations":10}`)
-	f.json("/stats/node-types", `[]`)
-	f.routes["/stats/payload-breakdown"] = func(r *http.Request) (int, string) {
+	f.routes["/stats/overview"] = func(r *http.Request) (int, string) {
 		q := r.URL.Query()
-		if q.Get("iatas") != "JKG" || q.Get("since") != "1767225600000" || q.Has("until") {
-			t.Errorf("unexpected payload breakdown query: %v", q)
+		if q.Get("iatas") != "JKG" || q.Get("includeBreakdown") != "true" {
+			t.Errorf("unexpected overview query: %v", q)
 		}
-		return 200, `[{"payloadType":4,"count":8}]`
+		return 200, `{"since":1767225600000,"until":1767312000000,"windowHours":23,"totalPackets":4,"totalObservations":10,"breakdown":{"revision":17,"payloadTypes":[{"payloadType":4,"count":10}],"nodeTypes":[]}}`
 	}
 	cs := connect(t, newTestServer(t, testConfig(t, nil), f).URL, "")
 	for _, detail := range []string{"concise", "detailed"} {
+		before := f.count()
 		env, _ := call(t, cs, "beacon_get_network_overview", map[string]any{"iata": "JKG", "detail": detail})
-		if env.Status != "ok" {
+		if env.Status != "ok" || f.count() != before+2 {
 			t.Fatalf("overview: %+v", env)
 		}
 		quality := env.Data.(map[string]any)["quality"].(map[string]any)
 		window := quality["payloadWindow"].(map[string]any)
-		if quality["sharedSnapshot"] != false || quality["windowAlignment"] != "start_only" ||
-			quality["payloadTotalMatchesOverview"] != false || quality["status"] != "partial" ||
-			window["until"] != nil {
+		if quality["sharedSnapshot"] != true || quality["windowAlignment"] != "same_complete_hours" ||
+			quality["payloadTotalMatchesOverview"] != true || quality["status"] != "partial" ||
+			window["until"] == nil || quality["snapshotRevision"] != float64(17) {
 			t.Fatalf("incorrect window/coverage claims: %+v", quality)
 		}
 	}

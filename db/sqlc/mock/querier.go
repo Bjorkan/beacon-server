@@ -2598,6 +2598,21 @@ func (mr *MockQuerierMockRecorder) GetStatsNodeTypesByIATAs(ctx, iatas any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetStatsNodeTypesByIATAs", reflect.TypeOf((*MockQuerier)(nil).GetStatsNodeTypesByIATAs), ctx, iatas)
 }
 
+// GetStatsOverviewSnapshot mocks base method.
+func (m *MockQuerier) GetStatsOverviewSnapshot(ctx context.Context, arg db.GetStatsOverviewSnapshotParams) (db.GetStatsOverviewSnapshotRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetStatsOverviewSnapshot", ctx, arg)
+	ret0, _ := ret[0].(db.GetStatsOverviewSnapshotRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetStatsOverviewSnapshot indicates an expected call of GetStatsOverviewSnapshot.
+func (mr *MockQuerierMockRecorder) GetStatsOverviewSnapshot(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetStatsOverviewSnapshot", reflect.TypeOf((*MockQuerier)(nil).GetStatsOverviewSnapshot), ctx, arg)
+}
+
 // GetStatsPayloadBreakdown mocks base method.
 func (m *MockQuerier) GetStatsPayloadBreakdown(ctx context.Context, arg db.GetStatsPayloadBreakdownParams) ([]db.GetStatsPayloadBreakdownRow, error) {
 	m.ctrl.T.Helper()

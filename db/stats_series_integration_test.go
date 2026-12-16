@@ -91,6 +91,22 @@ func TestStatsSeriesPostgres(t *testing.T) {
 			if got.Summary != want {
 				t.Errorf("summary\n got %+v\nwant %+v", got.Summary, want)
 			}
+			overview, err := (&Store{q: sqlc.New(tx)}).statsOverviewSnapshot(ctx, since, until, tc.iatas)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if overview.TotalPackets != want.UniquePackets || overview.TotalObservations != want.Observations ||
+				overview.ActiveObservers != want.ActiveObservers || overview.ActiveIATAs != want.ActiveIATAs ||
+				overview.WindowHours != got.CompleteHours || overview.Breakdown == nil || overview.Breakdown.Revision != got.Revision {
+				t.Fatalf("snapshot overview differs from series: %+v vs %+v", overview, got)
+			}
+			var payloadTotal int64
+			for _, row := range overview.Breakdown.PayloadTypes {
+				payloadTotal += row.Count
+			}
+			if payloadTotal != overview.TotalObservations {
+				t.Fatalf("payload totals %d vs %d", payloadTotal, overview.TotalObservations)
+			}
 			if len(got.Hours) != 3 || got.Since != since.UnixMilli() || got.Until != until.UnixMilli() || got.EarliestComplete == nil {
 				t.Fatalf("series shape: %+v", got)
 			}

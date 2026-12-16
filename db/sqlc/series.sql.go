@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -31,6 +32,78 @@ func (q *Queries) GetLatestCompleteRollupHour(ctx context.Context) (pgtype.Times
 	var column_1 pgtype.Timestamptz
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const getStatsOverviewSnapshot = `-- name: GetStatsOverviewSnapshot :one
+WITH complete AS MATERIALIZED (
+    SELECT hour FROM analytics_rollup_hours
+    WHERE hour >= $1::timestamptz AND hour < $2::timestamptz AND status = 'complete'
+), observations AS (
+    SELECT COALESCE(sum(o.observation_count), 0)::bigint AS total_observations,
+           count(DISTINCT o.iata)::bigint AS active_iatas
+    FROM analytics_hourly_iata_observations o JOIN complete c ON c.hour = o.hour
+    WHERE COALESCE(cardinality($3::bpchar[]), 0) = 0 OR o.iata = ANY($3::bpchar[])
+), packets AS (
+    SELECT COALESCE(sum(s.packets), 0)::bigint AS total_packets
+    FROM analytics_hourly_packet_sets s JOIN complete c ON c.hour = s.hour
+    WHERE COALESCE(cardinality($3::bpchar[]), 0) = 0 OR s.iatas && $3::bpchar[]
+), observers AS (
+    SELECT count(DISTINCT i.observer_id)::bigint AS active_observers
+    FROM analytics_hourly_observer_identity i JOIN complete c ON c.hour = i.hour
+    WHERE COALESCE(cardinality($3::bpchar[]), 0) = 0 OR i.iata = ANY($3::bpchar[])
+), payload_counts AS (
+    SELECT p.payload_type, sum(p.count)::bigint AS count
+    FROM analytics_hourly_payload_breakdown p JOIN complete c ON c.hour = p.hour
+    WHERE COALESCE(cardinality($3::bpchar[]), 0) = 0 OR p.iata = ANY($3::bpchar[])
+    GROUP BY p.payload_type
+), node_counts AS (
+    SELECT n.node_type, count(*)::bigint AS count
+    FROM nodes n
+    WHERE COALESCE(cardinality($3::bpchar[]), 0) = 0 OR EXISTS (
+        SELECT 1 FROM node_iatas ni WHERE ni.node_id = n.id AND ni.iata = ANY($3::bpchar[])
+    )
+    GROUP BY n.node_type
+)
+SELECT observations.total_observations, packets.total_packets, observers.active_observers, observations.active_iatas,
+       (SELECT count(*) FROM complete)::bigint AS window_hours,
+       (SELECT (s.revision + r.coverage)::bigint FROM analytics_state s CROSS JOIN analytics_raw_state r)::bigint AS revision,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('payloadType', payload_type, 'count', count) ORDER BY count DESC, payload_type) FROM payload_counts), '[]'::jsonb)::jsonb AS payload_types,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('nodeType', node_type, 'count', count) ORDER BY count DESC, node_type) FROM node_counts), '[]'::jsonb)::jsonb AS node_types
+FROM observations CROSS JOIN packets CROSS JOIN observers
+`
+
+type GetStatsOverviewSnapshotParams struct {
+	Since pgtype.Timestamptz `json:"since"`
+	Until pgtype.Timestamptz `json:"until"`
+	Iatas []string           `json:"iatas"`
+}
+
+type GetStatsOverviewSnapshotRow struct {
+	TotalObservations int64           `json:"total_observations"`
+	TotalPackets      int64           `json:"total_packets"`
+	ActiveObservers   int64           `json:"active_observers"`
+	ActiveIatas       int64           `json:"active_iatas"`
+	WindowHours       int64           `json:"window_hours"`
+	Revision          int64           `json:"revision"`
+	PayloadTypes      json.RawMessage `json:"payload_types"`
+	NodeTypes         json.RawMessage `json:"node_types"`
+}
+
+// Overview, payload mix and historical node counts from one MVCC snapshot.
+func (q *Queries) GetStatsOverviewSnapshot(ctx context.Context, arg GetStatsOverviewSnapshotParams) (GetStatsOverviewSnapshotRow, error) {
+	row := q.db.QueryRow(ctx, getStatsOverviewSnapshot, arg.Since, arg.Until, arg.Iatas)
+	var i GetStatsOverviewSnapshotRow
+	err := row.Scan(
+		&i.TotalObservations,
+		&i.TotalPackets,
+		&i.ActiveObservers,
+		&i.ActiveIatas,
+		&i.WindowHours,
+		&i.Revision,
+		&i.PayloadTypes,
+		&i.NodeTypes,
+	)
+	return i, err
 }
 
 const getStatsSeries = `-- name: GetStatsSeries :many

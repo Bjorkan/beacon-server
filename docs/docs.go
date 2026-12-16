@@ -7204,6 +7204,12 @@ const docTemplate = `{
                         "description": "Filter by region slug, expands to member IATAs",
                         "name": "region",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include payload and node type breakdowns from the same database snapshot",
+                        "name": "includeBreakdown",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -12685,6 +12691,9 @@ const docTemplate = `{
                 "activeObservers": {
                     "type": "integer"
                 },
+                "breakdown": {
+                    "$ref": "#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.StatsOverviewBreakdown"
+                },
                 "since": {
                     "description": "epoch ms, start of the window",
                     "type": "integer"
@@ -12702,6 +12711,26 @@ const docTemplate = `{
                 },
                 "windowHours": {
                     "description": "complete rolled hours the totals cover, at most 24",
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_MeshCore-Beacon_beacon-server_internal_api.StatsOverviewBreakdown": {
+            "type": "object",
+            "properties": {
+                "nodeTypes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.NodeTypeCount"
+                    }
+                },
+                "payloadTypes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_MeshCore-Beacon_beacon-server_internal_api.PayloadBreakdownItem"
+                    }
+                },
+                "revision": {
                     "type": "integer"
                 }
             }

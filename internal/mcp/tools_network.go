@@ -158,7 +158,7 @@ func networkTools() []*tool {
 		},
 		{
 			name: "beacon_get_network_overview", title: "Network overview",
-			desc: "24 rolled hours of activity, historical node types and payload mix. Separate snapshots.",
+			desc: "24 rolled hours of activity, historical node types and payload mix in one snapshot.",
 			args: with(areaArgs, argDetail),
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{}, map[string]any{}
@@ -168,33 +168,40 @@ func networkTools() []*tool {
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
-				out := map[string]any{}
-				for _, part := range [][2]string{{"overview", "/stats/overview"}, {"nodeTypes", "/stats/node-types"}, {"payloadTypes", "/stats/payload-breakdown"}} {
-					readQuery := q
-					if part[0] == "payloadTypes" {
-						// Align the lower bound. REST has no upper-bound parameter.
-						overview, _ := out["overview"].(map[string]any)
-						readQuery = cloneQuery(q)
-						if err := pinPayloadStart(readQuery, overview); err != nil {
-							return nil, err
-						}
-					}
-					raw, err := s.get(ctx, part[1], readQuery)
-					if err != nil {
-						return nil, err
-					}
-					sh, err := shape(raw, a.detailed())
-					if err != nil {
-						return nil, err
-					}
-					out[part[0]] = sh.value
+				q.Set("includeBreakdown", "true")
+				scope["effectiveQuery"] = q
+				raw, err := s.get(ctx, "/stats/overview", q)
+				if err != nil {
+					return nil, err
 				}
-				overview, _ := out["overview"].(map[string]any)
-				summary := fmt.Sprintf("Last 24 requested rolled hours; %d hours included. Packet counts sum hourly distinct hashes; observations count each hearing. Node types use historical area associations.", int(jsonNum(overview["windowHours"])))
+				sh, err := shape(raw, a.detailed())
+				if err != nil {
+					return nil, err
+				}
+				overview, ok := sh.value.(map[string]any)
+				breakdown, _ := overview["breakdown"].(map[string]any)
+				payload, payloadOK := breakdown["payloadTypes"].([]any)
+				nodes, nodesOK := breakdown["nodeTypes"].([]any)
+				revision, revisionOK := breakdown["revision"].(json.Number)
+				if !ok || !payloadOK || !nodesOK || !revisionOK {
+					return nil, &callError{Code: codeInternal, Message: "The server did not return a consistent overview snapshot."}
+				}
+				if err := pinPayloadStart(url.Values{}, overview); err != nil {
+					return nil, err
+				}
+				delete(overview, "breakdown")
+				out := map[string]any{"overview": overview, "payloadTypes": payload, "nodeTypes": nodes}
 				addOverviewQuality(out)
-				notes := []string{"Payload breakdown starts at overview.since, but the existing REST API exposes no upper bound. These are separate reads, not a consistent snapshot. Node types have no time filter."}
-				if quality, ok := out["quality"].(map[string]any); ok && quality["payloadTotalMatchesOverview"] == false {
-					notes = append(notes, "Payload observation total differs from overview; do not treat these as one consistent snapshot.")
+				quality := out["quality"].(map[string]any)
+				quality["sharedSnapshot"] = true
+				quality["snapshotRevision"] = revision
+				quality["windowAlignment"] = "same_complete_hours"
+				quality["payloadWindow"] = map[string]any{"since": overview["since"], "until": overview["until"]}
+				quality["payloadTotalComparison"] = "same_snapshot"
+				summary := fmt.Sprintf("Last 24 requested rolled hours; %d hours included. Packet counts sum hourly distinct hashes; observations count each hearing. Node types use historical area associations.", int(jsonNum(overview["windowHours"])))
+				notes := []string{"Overview and payload breakdown use the same complete hours and database snapshot. Node types have no time filter."}
+				if quality["payloadTotalMatchesOverview"] == false {
+					notes = append(notes, "Payload observation total differs from overview despite the shared snapshot; the underlying rollups may be inconsistent.")
 				}
 				return &envelope{Data: out, Scope: scope, Summary: summary, Notes: notes}, nil
 			},

@@ -353,6 +353,8 @@ type Querier interface {
 	GetStatsNodeTypesAll(ctx context.Context) ([]GetStatsNodeTypesAllRow, error)
 	// Node counts by type for nodes heard in any of @iatas.
 	GetStatsNodeTypesByIATAs(ctx context.Context, iatas []string) ([]GetStatsNodeTypesByIATAsRow, error)
+	// Overview, payload mix and historical node counts from one MVCC snapshot.
+	GetStatsOverviewSnapshot(ctx context.Context, arg GetStatsOverviewSnapshotParams) (GetStatsOverviewSnapshotRow, error)
 	// Payload-type observation counts since the given hour, from the hourly rollup.
 	GetStatsPayloadBreakdown(ctx context.Context, arg GetStatsPayloadBreakdownParams) ([]GetStatsPayloadBreakdownRow, error)
 	// One row per hour in [since, until) plus a summary row (hour NULL) over its complete hours.
