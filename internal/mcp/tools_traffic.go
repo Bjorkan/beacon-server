@@ -70,7 +70,12 @@ func trafficTools() []*tool {
 				}
 				setStr(a, q, "payloadType", "payloadTypeName")
 				setStr(a, q, "scope", "scope")
-				setStr(a, q, "hashPrefix", "hashPrefix")
+				if prefix := a.str("hashPrefix"); prefix != "" {
+					if len(prefix) < 4 || len(prefix) > 16 || !hexSpec.MatchString(prefix) {
+						return nil, errInvalid("hashPrefix must be 4-16 hex characters.")
+					}
+					q.Set("hashPrefix", strings.ToLower(prefix))
+				}
 				if v := a.str("routeType"); v != "" {
 					q.Set("routeType", routeTypeIDs[v])
 				}
@@ -181,7 +186,12 @@ func trafficTools() []*tool {
 				if err := applyCursor(a, q); err != nil {
 					return nil, err
 				}
-				setStr(a, q, "hash", "hash")
+				if hash := a.str("hash"); hash != "" {
+					if len(hash) != 2 || !hexSpec.MatchString(hash) {
+						return nil, errInvalid("hash must be one hex byte.")
+					}
+					q.Set("hash", strings.ToLower(hash))
+				}
 				if v, ok := a.boolean("decryptable"); ok {
 					q.Set("keyKnown", strconv.FormatBool(v))
 				}
@@ -278,6 +288,11 @@ func trafficTools() []*tool {
 				from, to := a.str("from"), a.str("to")
 				if (from == "") != (to == "") {
 					return nil, errInvalid("Give both from and to, or neither.")
+				}
+				for _, hash := range []string{from, to} {
+					if hash != "" && (len(hash) < 2 || len(hash) > 8 || len(hash)%2 != 0 || !hexSpec.MatchString(hash)) {
+						return nil, errInvalid("from and to must be 1-4 byte hex hop hashes.")
+					}
 				}
 				cross, _ := a.boolean("crossArea")
 				if from != "" && (a.has("cursor") || a.has("hopCount")) {

@@ -121,7 +121,7 @@ func (s *service) validateAreaCodes(ctx context.Context, codes string, position 
 				continue
 			}
 			found = true
-			if position && (row.Lat == nil || row.Lon == nil) {
+			if position && (row.Lat == nil || row.Lon == nil || math.IsNaN(*row.Lat) || math.IsNaN(*row.Lon) || *row.Lat < -90 || *row.Lat > 90 || *row.Lon < -180 || *row.Lon > 180) {
 				return &callError{Code: codeInvalidArgument, Reason: "AREA_POSITION_MISSING", Message: fmt.Sprintf("Area %q has no position on record.", code)}
 			}
 			break

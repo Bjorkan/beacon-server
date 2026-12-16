@@ -78,7 +78,9 @@ func (a args) boolean(name string) (value, set bool) {
 	return v, ok
 }
 
-func (a args) detailed() bool { return a.str("detail") == "detailed" }
+// Explicit projection may request fields normally omitted in concise mode.
+// Projection itself removes unrequested fields before the response is sent.
+func (a args) detailed() bool { return a.str("detail") == "detailed" || a.str("fields") != "" }
 
 func (a args) limit() int { return a.integer("limit", defaultLimit) }
 
@@ -819,6 +821,9 @@ func projectionFields(a args) (map[string]bool, error) {
 	if spec == "" {
 		return nil, nil
 	}
+	if summary, _ := a.boolean("summaryOnly"); summary {
+		return nil, errInvalid("fields cannot be combined with summaryOnly=true.")
+	}
 	keys := map[string]bool{"id": true, "name": true, "displayName": true, "nodeTypeName": true}
 	for _, k := range strings.Split(spec, ",") {
 		k = strings.TrimSpace(k)
@@ -837,6 +842,7 @@ func projectRows(env *envelope, a args) error {
 	}
 	if keys != nil {
 		if rows, ok := env.Data.([]any); ok {
+			seen := map[string]bool{}
 			for i, v := range rows {
 				row, ok := v.(map[string]any)
 				if !ok {
@@ -846,16 +852,32 @@ func projectRows(env *envelope, a args) error {
 				for k, value := range row {
 					if keys[k] {
 						out[k] = value
+						seen[k] = true
 					}
 				}
 				rows[i] = out
 			}
 			env.Notes = append(env.Notes, "Only requested and identity fields that were present in the response are shown. Omitted fields are not evidence of absence.")
+			if len(rows) > 0 {
+				var absent []string
+				for _, field := range strings.Split(a.str("fields"), ",") {
+					field = strings.TrimSpace(field)
+					if !seen[field] && !contains(absent, field) {
+						absent = append(absent, field)
+					}
+				}
+				if len(absent) > 0 {
+					env.Notes = append(env.Notes, "Requested fields not present on any returned row (check spelling or availability): "+strings.Join(absent, ", ")+".")
+				}
+			}
 		}
 	}
 	if summary, _ := a.boolean("summaryOnly"); summary {
 		env.Data = nil
 		env.Notes = append(env.Notes, "Data rows omitted at the caller's request; the summary is not necessarily a total count.")
+		if env.Page != nil && env.Page.HasMore {
+			env.Notes = append(env.Notes, "Continuing from this cursor skips the omitted rows. Repeat this page without summaryOnly to retrieve them.")
+		}
 	}
 	return nil
 }
