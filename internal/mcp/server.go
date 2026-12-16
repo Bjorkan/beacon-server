@@ -150,7 +150,7 @@ Results
 
 How to use
 - Tools take a node or observer by UUID, name or key. If a name matches several, the result has status "ambiguous" and a candidates list: ask the user which one, then call again with its id.
-- Times are ISO 8601 UTC unless detail=detailed. Lists default to 20 rows and stop at 50; use page.nextCursor for more.
+- Normal tool timestamps are ISO 8601 UTC; raw API operations retain epoch-ms. Lists default to 20 rows and stop at 50; use page.nextCursor for more.
 - status "not_found" means the thing does not exist here. A missing value means not reported, not zero.
 - Data shows what observers heard and stored. It is not proof of what is reachable right now. Historical packet counts sum per-hour distinct hashes; a packet heard across an hour boundary can count more than once. Missing hours are not zero-traffic hours.
 
