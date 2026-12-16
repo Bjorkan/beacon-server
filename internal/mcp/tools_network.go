@@ -52,9 +52,12 @@ func networkTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, detailed(a.Detail, ""))
+				sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
+				}
+				if info, ok := sh.value.(map[string]any); !ok || len(info) == 0 {
+					return nil, &callError{Code: codeInternal, Message: "Server info returned a missing or malformed object."}
 				}
 				names := make([]string, 0, len(s.tools))
 				for _, t := range s.tools {
@@ -100,16 +103,19 @@ func networkTools() []*tool {
 					if err != nil {
 						return nil, err
 					}
-					sh, err := shape(raw, detailed(a.Detail, ""))
+					sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 					if err != nil {
 						return nil, err
 					}
-					rows, _ := sh.value.([]any)
+					rows, _, err := checkedList(sh.value, false)
+					if err != nil {
+						return nil, err
+					}
 					kept := make([]any, 0, len(rows))
 					for _, r := range rows {
 						row, ok := r.(map[string]any)
 						if !ok {
-							continue
+							return nil, &callError{Code: codeInternal, Message: "Area catalogue returned a malformed row."}
 						}
 						if key == "iatas" {
 							code, _ := row["iata"].(string)
@@ -171,7 +177,7 @@ func networkTools() []*tool {
 					if err != nil {
 						return nil, err
 					}
-					sh, err := shape(raw, detailed(a.Detail, ""))
+					sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 					if err != nil {
 						return nil, err
 					}
@@ -413,8 +419,6 @@ func scopeBreakdown(raw []byte, a *getNetworkBreakdownInput, scope map[string]an
 	if page.Truncated {
 		env.Summary += " Result truncated; increase the limit or narrow the area."
 	}
-	if sh.userText {
-		env.Notes = []string{untrustedNote}
-	}
+	env.Notes = sh.appendNotes(env.Notes)
 	return env, nil
 }

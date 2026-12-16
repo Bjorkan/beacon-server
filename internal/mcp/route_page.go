@@ -40,7 +40,7 @@ func (s *service) listRoutePage(ctx context.Context, a *searchRoutesInput, q url
 	if err != nil {
 		return nil, err
 	}
-	sh, err := shape(raw, true)
+	sh, err := shapeFor(ctx, raw, true)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +71,7 @@ func (s *service) listRoutePage(ctx context.Context, a *searchRoutesInput, q url
 	}
 	final := shaped{}
 	env := &envelope{Data: final.walk("", rows, detailed(a.Detail, "")), Page: page, Scope: scope, Summary: fmt.Sprintf("%d saved route(s). Observation counts are historical, not evidence of present reachability.", n), Notes: []string{untrustedNote}}
+	env.Notes = final.appendNotes(env.Notes)
 	if more {
 		env.Notes = append(env.Notes, "Continue with page.nextCursor and the same filters; routes may change between pages.")
 	}

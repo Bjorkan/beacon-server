@@ -134,11 +134,14 @@ func entityTools() []*tool {
 						if err != nil {
 							return nil, err
 						}
-						sh, err := shape(raw, false)
+						sh, err := shapeFor(ctx, raw, false)
 						if err != nil {
 							return nil, err
 						}
-						m, _ := sh.value.(map[string]any)
+						m, err := entityDetail(sh.value, strings.ToLower(id))
+						if err != nil {
+							return nil, err
+						}
 						out[label] = []map[string]any{keep(m, "id", "name", "displayName", "nodeTypeName", "iata", "status", "lastSeen")}
 						total++
 					}
@@ -223,7 +226,7 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, detailed(a.Detail, ""))
+				sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
@@ -239,7 +242,7 @@ func entityTools() []*tool {
 					}
 				}
 				if polling, err := s.get(ctx, "/nodes/"+e.ID+"/polling", nil); err == nil {
-					if p, err := shape(polling, detailed(a.Detail, "")); err == nil && p.value != nil {
+					if p, err := shapeFor(ctx, polling, detailed(a.Detail, "")); err == nil && p.value != nil {
 						node["polling"] = p.value
 					} else {
 						notes = append(notes, "Polling detail is unavailable; absence does not mean this node is not polled.")
@@ -343,7 +346,7 @@ func entityTools() []*tool {
 					if err != nil {
 						return nil, err
 					}
-					sh, err := shape(raw, detailed(a.Detail, ""))
+					sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 					if err != nil {
 						return nil, err
 					}
@@ -368,12 +371,19 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, detailed(a.Detail, ""))
+				sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
-				m, _ := sh.value.(map[string]any)
-				items, page := truncateList(m["items"], valueOr(a.Limit, defaultLimit))
+				m, ok := sh.value.(map[string]any)
+				if !ok {
+					return nil, &callError{Code: codeInternal, Message: "Latest telemetry returned a malformed object."}
+				}
+				rows, _, err := checkedList(m, true)
+				if err != nil {
+					return nil, err
+				}
+				items, page := truncateList(rows, valueOr(a.Limit, defaultLimit))
 				env := &envelope{Data: items, Page: page, Scope: scope, Notes: []string{untrustedNote},
 					Summary: strconv.Itoa(count(items)) + " polled node(s)."}
 				if page != nil {
@@ -476,7 +486,7 @@ func entityTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, detailed(a.Detail, ""))
+				sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
@@ -527,7 +537,7 @@ func entityTools() []*tool {
 						notes = append(notes, p.key+" is unavailable; absence is not evidence of zero activity or no polling.")
 						continue
 					}
-					sh, err := shape(raw, false)
+					sh, err := shapeFor(ctx, raw, false)
 					if err != nil {
 						if p.must {
 							return nil, err

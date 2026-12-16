@@ -20,7 +20,7 @@ func (s *service) suggestScope(ctx context.Context, env *envelope, requested str
 	if err != nil {
 		return // suggestions must not turn a valid empty result into an error
 	}
-	sh, err := shape(raw, true)
+	sh, err := shapeFor(ctx, raw, true)
 	if err != nil {
 		return
 	}
@@ -60,7 +60,7 @@ func (s *service) addObserverTypeFacets(ctx context.Context, env *envelope, q ur
 		env.Notes = append(env.Notes, "Observer type facets unavailable; the main search result is unchanged.")
 		return
 	}
-	sh, err := shape(raw, true)
+	sh, err := shapeFor(ctx, raw, true)
 	if err != nil {
 		env.Notes = append(env.Notes, "Observer type facets unavailable; the main search result is unchanged.")
 		return

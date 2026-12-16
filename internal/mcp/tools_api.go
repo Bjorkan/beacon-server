@@ -105,7 +105,7 @@ func apiTools() []*tool {
 			if err != nil {
 				return nil, err
 			}
-			sh, err := shape(raw, true)
+			sh, err := shapeFor(ctx, raw, true)
 			if err != nil {
 				return nil, err
 			}

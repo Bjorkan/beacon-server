@@ -5,8 +5,11 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -67,6 +70,33 @@ type shaped struct {
 	value        any
 	userText     bool
 	textModified bool
+}
+
+// shapeDiagnostics collects response-shaping notices across a tool's reads.
+type shapeDiagnosticsKey struct{}
+
+type shapeDiagnostics struct {
+	userText atomic.Bool
+	modified atomic.Bool
+}
+
+func trackShape(ctx context.Context, sh shaped) {
+	if d, _ := ctx.Value(shapeDiagnosticsKey{}).(*shapeDiagnostics); d != nil {
+		if sh.userText {
+			d.userText.Store(true)
+		}
+		if sh.textModified {
+			d.modified.Store(true)
+		}
+	}
+}
+
+func shapeFor(ctx context.Context, raw json.RawMessage, detailed bool) (shaped, error) {
+	sh, err := shape(raw, detailed)
+	if err == nil {
+		trackShape(ctx, sh)
+	}
+	return sh, err
 }
 
 // shape decodes a REST body. Concise drops bulky fields and nulls, shortens long strings and turns
@@ -218,11 +248,12 @@ func normalizeTimeValue(key string, v any) any {
 }
 
 func (s shaped) appendNotes(notes []string) []string {
-	if s.userText {
+	if s.userText && !slices.Contains(notes, untrustedNote) {
 		notes = append(notes, untrustedNote)
 	}
-	if s.textModified {
-		notes = append(notes, "Some text fields were clipped or normalized; detailed message text retains its formatting within the length limit.")
+	const modifiedNote = "Some text fields were clipped or normalized; detailed message text retains its formatting within the length limit."
+	if s.textModified && !slices.Contains(notes, modifiedNote) {
+		notes = append(notes, modifiedNote)
 	}
 	return notes
 }

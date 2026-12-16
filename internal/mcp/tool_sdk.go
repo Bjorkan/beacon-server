@@ -166,24 +166,33 @@ func callTypedTool[In normalizedInput](ctx context.Context, s *service, t *tool,
 	if err := input.normalize(); err != nil {
 		return toolError(t, err)
 	}
-	original, err := canonicalInput(input)
-	if err != nil {
-		return toolError(t, err)
-	}
-	effective := maps.Clone(original)
-	env, err := s.applyChoice(t, req, effective)
-	if err != nil {
-		return toolError(t, err)
-	}
-	if env != nil {
-		return toResult(env)
-	}
-	if _, err := projectionFields(effective.str("fields"), effective.boolean("summaryOnly")); err != nil {
-		return toolError(t, err)
-	}
-	continuation, err := prepareContinuation(t, effective, time.Now(), original)
-	if err != nil {
-		return toolError(t, err)
+	var original, effective wireArgs
+	var env *envelope
+	var continuation continuation
+	var err error
+	// Only tools using receipt/cursor state or cross-cutting list options
+	// need the canonical JSON representation. Ordinary typed calls bypass it.
+	needsWire := t.hasArg("cursor") || t.hasArg("fields") || t.hasArg("summaryOnly") || t.hasArg("scope") || t.hasArg("onAmbiguous") || req.Params.RequestState != "" || len(req.Params.InputResponses) != 0
+	if needsWire {
+		original, err = canonicalInput(input)
+		if err != nil {
+			return toolError(t, err)
+		}
+		effective = maps.Clone(original)
+		env, err = s.applyChoice(t, req, effective)
+		if err != nil {
+			return toolError(t, err)
+		}
+		if env != nil {
+			return toResult(env)
+		}
+		if _, err := projectionFields(effective.str("fields"), effective.boolean("summaryOnly")); err != nil {
+			return toolError(t, err)
+		}
+		continuation, err = prepareContinuation(t, effective, time.Now(), original)
+		if err != nil {
+			return toolError(t, err)
+		}
 	}
 	// Only a pinned continuation or a signed choice requires changing the
 	// SDK-decoded input. Ordinary handlers receive that typed input directly.
@@ -202,6 +211,8 @@ func callTypedTool[In normalizedInput](ctx context.Context, s *service, t *tool,
 	}
 	defer leave()
 	ctx = context.WithValue(ctx, continuationKey{}, &continuation)
+	diagnostics := &shapeDiagnostics{}
+	ctx = context.WithValue(ctx, shapeDiagnosticsKey{}, diagnostics)
 	env, err = run(ctx, s, input)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
@@ -212,6 +223,7 @@ func callTypedTool[In normalizedInput](ctx context.Context, s *service, t *tool,
 	if env == nil {
 		return toolError(t, &callError{Code: codeInternal, Message: "The server returned no tool result."})
 	}
+	env.Notes = (shaped{userText: diagnostics.userText.Load(), textModified: diagnostics.modified.Load()}).appendNotes(env.Notes)
 	if env.Status == "" {
 		env.Status = "ok"
 	}

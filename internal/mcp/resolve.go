@@ -63,7 +63,7 @@ func (s *service) resolveNode(ctx context.Context, ref string, areaQuery url.Val
 	if err != nil {
 		return nil, nil, err
 	}
-	return pickPage("node", ref, found, hasMore, "name", func(m map[string]any) map[string]any {
+	return pickPageWithDiagnostics(ctx, "node", ref, found, hasMore, "name", func(m map[string]any) map[string]any {
 		return keep(m, "id", "name", "nodeTypeName", "publicKey", "lastSeen", "iatas")
 	})
 }
@@ -85,7 +85,7 @@ func (s *service) resolveObserver(ctx context.Context, ref string, areaQuery url
 	if err != nil {
 		return nil, nil, err
 	}
-	return pickPage("observer", ref, rows, more, "displayName", func(m map[string]any) map[string]any {
+	return pickPageWithDiagnostics(ctx, "observer", ref, rows, more, "displayName", func(m map[string]any) map[string]any {
 		return keep(m, "id", "displayName", "iata", "status", "observerType", "lastSeen")
 	})
 }
@@ -112,6 +112,19 @@ func decodeEntityPage(raw json.RawMessage) ([]map[string]any, bool, error) {
 		found = append(found, row)
 	}
 	return found, page.HasMore, nil
+}
+
+func pickPageWithDiagnostics(ctx context.Context, kind, ref string, rows []map[string]any, more bool, nameKey string, brief func(map[string]any) map[string]any) (*entity, *envelope, error) {
+	sh := shaped{userText: len(rows) > 0}
+	for _, row := range rows {
+		for _, value := range brief(row) {
+			if str, ok := value.(string); ok && cleanString(str, 80) != str {
+				sh.textModified = true
+			}
+		}
+	}
+	trackShape(ctx, sh)
+	return pickPage(kind, ref, rows, more, nameKey, brief)
 }
 
 // pick settles on one match: the only one, or the only exact name. Anything else goes back to the caller.

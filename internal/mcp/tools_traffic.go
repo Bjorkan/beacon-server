@@ -134,14 +134,16 @@ func trafficTools() []*tool {
 						raw, err = s.get(ctx, "/packets/"+hash, nil)
 					default:
 						candidates := []map[string]any{}
+						sh := shaped{}
 						for i, item := range items {
 							if i == maxCandidates {
 								break
 							}
-							candidates = append(candidates, keep(item, "packetHash", "payloadTypeName", "lastHeardAt", "observationCount"))
+							candidate := keep(item, "packetHash", "payloadTypeName", "lastHeardAt", "observationCount")
+							candidates = append(candidates, sh.walk("", candidate, true).(map[string]any))
 						}
 						env := &envelope{Status: "ambiguous", Candidates: candidates,
-							Summary: "Several packets start with " + quote(hash) + ". Call again with one full packetHash."}
+							Summary: "Several packets start with " + quote(hash) + ". Call again with one full packetHash.", Notes: sh.appendNotes(nil)}
 						if more || len(items) > maxCandidates {
 							n := len(candidates)
 							env.Page = &pageInfo{Truncated: true, ReturnedCount: &n}
@@ -153,7 +155,7 @@ func trafficTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, detailed(a.Detail, ""))
+				sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
@@ -348,7 +350,7 @@ func trafficTools() []*tool {
 						if err != nil {
 							return nil, err
 						}
-						sh, err := shape(raw, detailed(a.Detail, ""))
+						sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 						if err != nil {
 							return nil, err
 						}
@@ -405,13 +407,16 @@ func trafficTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, true)
+				sh, err := shapeFor(ctx, raw, true)
 				if err != nil {
 					return nil, err
 				}
 				env := &envelope{Data: sh.value, Scope: map[string]any{"from": from, "to": to, "hours": hours}, Notes: []string{untrustedNote,
 					"A relay is named by a short path hash that several relays can share: exact and likely matches name one relay, ambiguous ones list candidates and none of them may be right."}}
-				data, _ := sh.value.(map[string]any)
+				data, ok := sh.value.(map[string]any)
+				if !ok || len(data) == 0 {
+					return nil, &callError{Code: codeInternal, Message: "Carrier analysis returned a malformed object."}
+				}
 				num := func(v any) float64 {
 					n, _ := v.(json.Number)
 					f, _ := n.Float64()
@@ -548,7 +553,7 @@ func trafficTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, detailed(a.Detail, ""))
+				sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
@@ -652,7 +657,7 @@ func analysisEnvelope(raw json.RawMessage, scope map[string]any) (*envelope, map
 		}
 	}
 	delete(data, "notes")
-	env.Notes = append(env.Notes, untrustedNote)
+	env.Notes = sh.appendNotes(append(env.Notes, untrustedNote))
 	return env, data, nil
 }
 

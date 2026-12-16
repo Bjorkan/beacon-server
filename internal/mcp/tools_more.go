@@ -96,7 +96,7 @@ func moreTools() []*tool {
 						if err != nil {
 							return nil, err
 						}
-						sh, err := shape(raw, detailed(a.Detail, ""))
+						sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 						if err != nil {
 							return nil, err
 						}
@@ -141,7 +141,7 @@ func moreTools() []*tool {
 						if err != nil {
 							return nil, err
 						}
-						sh, err := shape(raw, false)
+						sh, err := shapeFor(ctx, raw, false)
 						if err != nil {
 							return nil, err
 						}
@@ -192,7 +192,7 @@ func moreTools() []*tool {
 				if err != nil {
 					return nil, err
 				}
-				sh, err := shape(raw, detailed(a.Detail, ""))
+				sh, err := shapeFor(ctx, raw, detailed(a.Detail, ""))
 				if err != nil {
 					return nil, err
 				}
