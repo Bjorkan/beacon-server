@@ -48,7 +48,7 @@ jobs:
         run: |
           if [ -n "$(gofmt -l .)" ]; then
             echo "The following files are not formatted:"
-            gofmt -l .
+            gofmt -d .
             exit 1
           fi
 
