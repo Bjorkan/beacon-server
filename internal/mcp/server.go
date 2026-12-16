@@ -82,7 +82,7 @@ func New(o Options) http.Handler {
 			// Conservative: never allow cross-client reuse, including on private servers.
 			cache.CacheScope = "private"
 			switch req.(type) {
-			case *sdk.ListToolsRequest, *sdk.ListPromptsRequest, *sdk.ListResourcesRequest, *sdk.ListResourceTemplatesRequest:
+			case *sdk.ServerRequest[*sdk.DiscoverParams], *sdk.ListToolsRequest, *sdk.ListPromptsRequest, *sdk.ListResourcesRequest, *sdk.ListResourceTemplatesRequest:
 				cache.TTLMs = 300000
 			case *sdk.ReadResourceRequest:
 				// Only embedded skill documents are immutable for this process.
