@@ -2470,11 +2470,6 @@ SELECT
 FROM analytics_hourly_payload_breakdown
 WHERE (COALESCE(cardinality($1::bpchar[]), 0) = 0 OR iata = ANY($1::bpchar[]))
   AND hour >= $2::timestamptz
-  AND hour < COALESCE($3::timestamptz, 'infinity'::timestamptz)
-  AND ($3::timestamptz IS NULL OR EXISTS (
-    SELECT 1 FROM analytics_rollup_hours r
-    WHERE r.hour = analytics_hourly_payload_breakdown.hour AND r.status = 'complete'
-  ))
 GROUP BY payload_type
 ORDER BY count DESC
 `
@@ -2482,7 +2477,6 @@ ORDER BY count DESC
 type GetStatsPayloadBreakdownParams struct {
 	Iatas []string           `json:"iatas"`
 	Since pgtype.Timestamptz `json:"since"`
-	Until pgtype.Timestamptz `json:"until"`
 }
 
 type GetStatsPayloadBreakdownRow struct {
@@ -2490,9 +2484,9 @@ type GetStatsPayloadBreakdownRow struct {
 	Count       int64 `json:"count"`
 }
 
-// Payload-type observation counts from the hourly rollup. A bounded window includes complete hours only.
+// Payload-type observation counts since the given hour, from the hourly rollup.
 func (q *Queries) GetStatsPayloadBreakdown(ctx context.Context, arg GetStatsPayloadBreakdownParams) ([]GetStatsPayloadBreakdownRow, error) {
-	rows, err := q.db.Query(ctx, getStatsPayloadBreakdown, arg.Iatas, arg.Since, arg.Until)
+	rows, err := q.db.Query(ctx, getStatsPayloadBreakdown, arg.Iatas, arg.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -5532,8 +5526,7 @@ SELECT
   po.path_bytes AS latest_observer_path_bytes,
   p.raw_payload,
   p.origin_pubkey,
-  ts.name AS scope_name,
-  po.id AS observation_id
+  ts.name AS scope_name
 FROM packets p
 JOIN packet_observations po ON po.packet_hash = p.packet_hash
 LEFT JOIN observers o ON o.id = po.observer_id
@@ -5574,7 +5567,6 @@ type ListPacketsAfterIDRow struct {
 	RawPayload                   []byte             `json:"raw_payload"`
 	OriginPubkey                 []byte             `json:"origin_pubkey"`
 	ScopeName                    *string            `json:"scope_name"`
-	ObservationID                int64              `json:"observation_id"`
 }
 
 // Returns packets with observations after the given observation ID, ordered oldest first.
@@ -5613,7 +5605,6 @@ func (q *Queries) ListPacketsAfterID(ctx context.Context, arg ListPacketsAfterID
 			&i.RawPayload,
 			&i.OriginPubkey,
 			&i.ScopeName,
-			&i.ObservationID,
 		); err != nil {
 			return nil, err
 		}
