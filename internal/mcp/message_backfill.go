@@ -47,8 +47,6 @@ func messageBackfillResult(raw json.RawMessage, a args, scope map[string]any) (*
 		Summary: fmt.Sprintf("%d message(s), oldest first.", n),
 		Notes:   []string{"Resume with scope.nextAfterId as afterId and the original area and scope. additionalRowsExist indicates lookahead rows. This is an ID-based checkpoint, not a commit-safe replay guarantee."},
 	}
-	if sh.userText {
-		env.Notes = append(env.Notes, untrustedNote)
-	}
+	env.Notes = sh.appendNotes(env.Notes)
 	return env, nil
 }

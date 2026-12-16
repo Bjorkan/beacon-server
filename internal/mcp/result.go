@@ -63,8 +63,9 @@ const (
 
 // shaped is decoded JSON made ready for a model.
 type shaped struct {
-	value    any
-	userText bool
+	value        any
+	userText     bool
+	textModified bool
 }
 
 // shape decodes a REST body. Concise drops bulky fields and nulls, shortens long strings and turns
@@ -115,24 +116,91 @@ func (s *shaped) walk(key string, v any, detailed bool) any {
 		if detailed {
 			limit = detailedStringMax
 		}
-		return cleanString(x, limit)
+		var cleaned string
+		if detailed && key == "content" {
+			// Detailed channel text keeps its original formatting. JSON encoding
+			// safely escapes control characters; text remains untrusted data.
+			cleaned = clipText(x, limit)
+		} else {
+			cleaned = cleanString(x, limit)
+		}
+		if cleaned != x {
+			s.textModified = true
+		}
+		return cleaned
 	case json.Number:
-		if !detailed && timeKey(key) {
-			if ms, err := x.Int64(); err == nil && ms >= 1e11 && ms < 1e14 {
-				return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
-			}
+		if !detailed {
+			return normalizeTimeValue(key, x)
 		}
 		return x
 	}
 	return v
 }
 
+// Only known API time fields are converted. Arbitrary names ending in At/Seen
+// (for example fields supplied by observer metadata) are not timestamps.
 func timeKey(k string) bool {
 	switch k {
-	case "since", "until", "windowStart", "windowEnd", "t", "hour", "timestamp", "lastHeard", "firstHeard", "rawFrom", "rolledUntil", "earliestComplete":
+	case "since", "until", "windowStart", "windowEnd", "t", "hour", "timestamp",
+		"lastHeard", "firstHeard", "rawFrom", "rolledUntil", "earliestComplete",
+		"createdAt", "heardAt", "lastSeen", "firstSeen", "sentAt", "clockCheckedAt",
+		"computedAt", "newest", "lastAdvertAt", "sampledAt", "generatedAt",
+		"receivedAt", "lastAttempt", "lastOk", "latestReadingAt", "lastStatusAt",
+		"lastPacketAt", "lastSeenAt", "firstHeardAt", "lastHeardAt", "pausedUntil",
+		"reportedAt", "latestReading", "latestTrustedReading", "stateAt", "lastSent", "expiresAt":
 		return true
 	}
-	return strings.HasSuffix(k, "At") || strings.HasSuffix(k, "Seen")
+	return false
+}
+
+// One conversion for concise and detailed tools. Zero is a valid epoch except
+// for the explicitly documented lastPacketAt sentinel (no packet received).
+func normalizeTimeValue(key string, v any) any {
+	if !timeKey(key) {
+		return v
+	}
+	var ms int64
+	switch x := v.(type) {
+	case json.Number:
+		var err error
+		ms, err = x.Int64()
+		if err != nil {
+			return v
+		}
+	case float64:
+		if x < -62135596800000 || x > 253402300799999 || x != float64(int64(x)) {
+			return v
+		}
+		ms = int64(x)
+	default:
+		return v
+	}
+	if key == "lastPacketAt" && ms == 0 {
+		return nil
+	}
+	// Keep conversion within the RFC3339 year range.
+	if ms < -62135596800000 || ms > 253402300799999 {
+		return v
+	}
+	return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
+}
+
+func (s shaped) appendNotes(notes []string) []string {
+	if s.userText {
+		notes = append(notes, untrustedNote)
+	}
+	if s.textModified {
+		notes = append(notes, "Some text fields were clipped or normalized; detailed message text retains its formatting within the length limit.")
+	}
+	return notes
+}
+
+func clipText(s string, limit int) string {
+	if utf8.RuneCountInString(s) > limit {
+		r := []rune(s)
+		return string(r[:limit]) + "…"
+	}
+	return s
 }
 
 // cleanString removes control characters, so stored text cannot fake structure, and caps the length.
@@ -148,11 +216,7 @@ func cleanString(s string, limit int) string {
 			return r
 		}, s)
 	}
-	if utf8.RuneCountInString(s) > limit {
-		r := []rune(s)
-		s = string(r[:limit]) + "…"
-	}
-	return s
+	return clipText(s, limit)
 }
 
 // splitPage lifts the paging fields out of a REST page object and returns its items.
@@ -172,8 +236,10 @@ func splitPage(v any) (items any, page *pageInfo, ok bool) {
 	}
 	if pc, _ := m["nextPageCursor"].(string); pc != "" {
 		p.NextCursor = encodeCursor("pageCursor", pc)
-	} else if n, isNum := m["nextCursor"].(json.Number); isNum && n.String() != "0" {
-		p.NextCursor = encodeCursor("cursor", n.String())
+	} else if n, isNum := m["nextCursor"].(json.Number); isNum {
+		if id, err := n.Int64(); err == nil && id > 0 {
+			p.NextCursor = encodeCursor("cursor", n.String())
+		}
 	}
 	if !p.HasMore {
 		p.NextCursor = ""

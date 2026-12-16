@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/google/jsonschema-go/jsonschema"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -87,15 +90,15 @@ func (a args) limit() int { return a.integer("limit", defaultLimit) }
 // Arguments shared by many tools.
 var (
 	argDetail = arg{name: "detail", kind: "string", enum: []string{"concise", "detailed"},
-		desc: "Concise (default) or detailed."}
+		desc: "Concise or detailed."}
 	argLimit    = arg{name: "limit", kind: "integer", min: 1, max: maxLimit, desc: "Rows, 1-50."}
-	argCursor   = arg{name: "cursor", kind: "string", desc: "Previous page.nextCursor; retain filters."}
-	argIATA     = arg{name: "iata", kind: "string", desc: "IATA code(s), comma-separated."}
+	argCursor   = arg{name: "cursor", kind: "string", desc: "page.nextCursor; same filters."}
+	argIATA     = arg{name: "iata", kind: "string", desc: "Comma-separated IATAs."}
 	argRegion   = arg{name: "region", kind: "string", desc: "Region slug."}
 	argSince    = arg{name: "since", kind: "string", desc: "Start time or age."}
 	argUntil    = arg{name: "until", kind: "string", desc: "End time or age."}
-	argNode     = arg{name: "node", kind: "string", required: true, desc: "Node UUID, name or key."}
-	argObserver = arg{name: "observer", kind: "string", required: true, desc: "Observer UUID or name."}
+	argNode     = arg{name: "node", kind: "string", required: true, desc: "Node UUID/name/key."}
+	argObserver = arg{name: "observer", kind: "string", required: true, desc: "Observer UUID/name."}
 )
 
 // regionId is left out: the slug does the same job and every argument costs each client tokens.
@@ -113,6 +116,9 @@ func (t *tool) inputSchema() map[string]any {
 		// Only public routing dimensions are eligible for HTTP headers. Never
 		// expose entity names, messages, cursors or free-form parameters here.
 		if a.kind == "string" {
+			if len(a.enum) == 0 {
+				p["maxLength"] = a.maxLen()
+			}
 			switch a.name {
 			case "iata":
 				p["x-mcp-header"] = "Iata"
@@ -215,10 +221,13 @@ func (t *tool) parse(raw json.RawMessage) (args, error) {
 			return nil, errInvalid("%s has no argument %q.", t.name, name)
 		}
 		if v == nil {
-			continue
+			return nil, errInvalid("%s cannot be null; omit it if unused.", name)
 		}
 		switch spec.kind {
 		case "integer":
+			if _, ok := v.(json.Number); !ok {
+				return nil, errInvalid("%s must be a JSON integer.", name)
+			}
 			value, ok := exactInteger(v)
 			if !ok {
 				return nil, errInvalid("%s must be a whole number within the safe integer range.", name)
@@ -236,15 +245,12 @@ func (t *tool) parse(raw json.RawMessage) (args, error) {
 			out[name] = n
 		case "boolean":
 			b, ok := v.(bool)
-			if s, isStr := v.(string); isStr && (s == "true" || s == "false") {
-				b, ok = s == "true", true
-			}
 			if !ok {
 				return nil, errInvalid("%s must be true or false.", name)
 			}
 			out[name] = b
 		case "object":
-			obj, ok := objectArg(v)
+			obj, ok := v.(map[string]any)
 			if !ok {
 				return nil, errInvalid("%s must be an object.", name)
 			}
@@ -257,7 +263,7 @@ func (t *tool) parse(raw json.RawMessage) (args, error) {
 			if !ok {
 				return nil, errInvalid("%s must be a string.", name)
 			}
-			if max := spec.maxLen(); len(s) > max {
+			if max := spec.maxLen(); utf8.RuneCountInString(s) > max {
 				return nil, errInvalid("%s is too long.", name)
 			}
 			s = strings.TrimSpace(s)
@@ -290,19 +296,25 @@ func contains(list []string, s string) bool {
 // register adds the tool to the server with read-only annotations.
 func (s *service) register(t *tool) {
 	closed := false
+	schema := outputSchema(t.name)
+	validator, err := resolveSchema(schema)
+	if err != nil {
+		// An invalid static schema is a programming error, not a client error.
+		panic(fmt.Errorf("mcp: invalid output schema for %s: %w", t.name, err))
+	}
 	s.server.AddTool(&sdk.Tool{
 		Name: t.name, Title: t.title, Description: t.desc,
-		InputSchema: t.inputSchema(), OutputSchema: outputSchema(t.name),
+		InputSchema: t.inputSchema(), OutputSchema: schema,
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: &closed},
 	}, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
-		return s.callTool(ctx, t, req), nil
+		return s.callTool(ctx, t, req, validator), nil
 	})
 	s.tools = append(s.tools, t)
 }
 
 // callTool runs one tool call inside its limits and turns the outcome into a result. Failures come
 // back as results with isError, so the model can read them and try again.
-func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolRequest) *sdk.CallToolResult {
+func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolRequest, validator *jsonschema.Resolved) *sdk.CallToolResult {
 	start := time.Now()
 	if s.cfg.Progress {
 		ctx = withToolProgress(ctx, req)
@@ -342,6 +354,12 @@ func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolReques
 		outcome = env.Status
 	}
 	res := toResult(env)
+	if err := validateStructuredResult(validator, res); err != nil {
+		// Validation errors may contain upstream data. Do not expose them.
+		slog.ErrorContext(ctx, "mcp: result violates output schema", "tool", t.name)
+		res = toResult(&envelope{Status: "error", Error: &callError{Code: codeInternal, Message: "The server returned a result that did not match its advertised schema."}})
+		outcome = codeInternal
+	}
 	// Serialization can replace a successful envelope with a size/internal
 	// error. Record what the client actually received.
 	if res.IsError && env.Status != "error" {
@@ -608,9 +626,7 @@ func respondList(raw json.RawMessage, a args, scope map[string]any, what string)
 	case page != nil && page.Truncated:
 		env.Summary += "; the list was cut at the limit, so narrow the filters to see the rest"
 	}
-	if sh.userText {
-		env.Notes = append(env.Notes, untrustedNote)
-	}
+	env.Notes = sh.appendNotes(env.Notes)
 	return env, nil
 }
 
@@ -621,9 +637,7 @@ func respondOne(raw json.RawMessage, a args, scope map[string]any, summary strin
 		return nil, err
 	}
 	env := &envelope{Data: sh.value, Scope: scope, Summary: summary}
-	if sh.userText {
-		env.Notes = append(env.Notes, untrustedNote)
-	}
+	env.Notes = sh.appendNotes(env.Notes)
 	return env, nil
 }
 
@@ -647,7 +661,7 @@ func allTools() []*tool {
 				}
 			}
 			if interactive {
-				t.args = append(t.args, arg{name: "onAmbiguous", kind: "string", enum: []string{"return_candidates", "ask_user"}, desc: "Ambiguity: candidates (default) or ask user."})
+				t.args = append(t.args, arg{name: "onAmbiguous", kind: "string", enum: []string{"return_candidates", "ask_user"}, desc: "Candidates or ask user."})
 			}
 			switch t.name {
 			case "beacon_search_nodes", "beacon_search_observers":

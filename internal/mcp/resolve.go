@@ -45,15 +45,9 @@ func (s *service) resolveNode(ctx context.Context, ref string, areaQuery url.Val
 		if err != nil {
 			return nil, err
 		}
-		var page struct {
-			Items   []map[string]any `json:"items"`
-			HasMore bool             `json:"hasMore"`
-		}
-		if err := json.Unmarshal(raw, &page); err != nil {
-			return nil, &callError{Code: codeInternal, Message: "The server returned data that could not be read."}
-		}
-		hasMore = page.HasMore
-		return page.Items, nil
+		rows, more, err := decodeEntityPage(raw)
+		hasMore = more
+		return rows, err
 	}
 	var found []map[string]any
 	var err error
@@ -87,16 +81,37 @@ func (s *service) resolveObserver(ctx context.Context, ref string, areaQuery url
 	if err != nil {
 		return nil, nil, err
 	}
-	var page struct {
-		Items   []map[string]any `json:"items"`
-		HasMore bool             `json:"hasMore"`
+	rows, more, err := decodeEntityPage(raw)
+	if err != nil {
+		return nil, nil, err
 	}
-	if err := json.Unmarshal(raw, &page); err != nil {
-		return nil, nil, &callError{Code: codeInternal, Message: "The server returned data that could not be read."}
-	}
-	return pickPage("observer", ref, page.Items, page.HasMore, "displayName", func(m map[string]any) map[string]any {
+	return pickPage("observer", ref, rows, more, "displayName", func(m map[string]any) map[string]any {
 		return keep(m, "id", "displayName", "iata", "status", "observerType", "lastSeen")
 	})
+}
+
+// decodeEntityPage checks structure before interpreting an empty search as
+// not_found. Preserve JSON integers and the original name for exact matching.
+func decodeEntityPage(raw json.RawMessage) ([]map[string]any, bool, error) {
+	bad := &callError{Code: codeInternal, Message: "Entity search returned a malformed page."}
+	var decoded map[string]any
+	if err := decodeArguments(raw, &decoded); err != nil {
+		return nil, false, bad
+	}
+	rows, page, err := checkedList(decoded, true)
+	if err != nil {
+		return nil, false, bad
+	}
+	found := make([]map[string]any, 0, len(rows))
+	for _, value := range rows {
+		row, ok := value.(map[string]any)
+		id, _ := row["id"].(string)
+		if !ok || !uuidSpec.MatchString(id) {
+			return nil, false, bad
+		}
+		found = append(found, row)
+	}
+	return found, page.HasMore, nil
 }
 
 // pick settles on one match: the only one, or the only exact name. Anything else goes back to the caller.

@@ -175,9 +175,7 @@ func backfillResult(raw json.RawMessage, a args, scope map[string]any) (*envelop
 		Summary: fmt.Sprintf("%d observation row(s) in one non-pageable batch; packet hashes may repeat.", n),
 		Notes:   []string{"The existing REST backfill response does not expose observation IDs. No next checkpoint can be inferred from packet hashes or timestamps. hasMore indicates a usable continuation; truncated and additionalRowsExist indicate omitted rows. Use an externally obtained observation ID for another backfill call."},
 	}
-	if sh.userText {
-		env.Notes = append(env.Notes, untrustedNote)
-	}
+	env.Notes = sh.appendNotes(env.Notes)
 	return env, nil
 }
 
@@ -334,14 +332,8 @@ func normalizeToolTimes(key string, v any) any {
 		for _, child := range x {
 			normalizeToolTimes(key, child)
 		}
-	case json.Number:
-		if ms, err := x.Int64(); err == nil && timeKey(key) && ms >= 1e11 && ms < 1e14 {
-			return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
-		}
-	case float64:
-		if timeKey(key) && x >= 1e11 && x < 1e14 && x == float64(int64(x)) {
-			return time.UnixMilli(int64(x)).UTC().Format(time.RFC3339Nano)
-		}
+	case json.Number, float64:
+		return normalizeTimeValue(key, v)
 	}
 	return v
 }

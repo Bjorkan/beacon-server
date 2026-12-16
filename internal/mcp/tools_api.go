@@ -125,9 +125,7 @@ func apiTools() []*tool {
 				env.Notes = append(env.Notes, "The list was cut at "+strconv.Itoa(maxOperationLimit)+" rows. Narrow the filters to see the rest.")
 			}
 			env.Data = data
-			if sh.userText {
-				env.Notes = append(env.Notes, untrustedNote)
-			}
+			env.Notes = sh.appendNotes(env.Notes)
 			return env, nil
 		},
 	}
