@@ -596,7 +596,7 @@ func TestParseWhen(t *testing.T) {
 			t.Errorf("%s: got %d %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "soon", "24", "-5h", "1767225600000", "99999w", "99999d"} {
+	for _, bad := range []string{"", "soon", "24", "-5h", "1767225600000", "99999w", "15251w"} {
 		if _, err := parseWhen("since", bad, now); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
@@ -739,5 +739,62 @@ func TestFullRateTableUsesASharedOverflowBudget(t *testing.T) {
 	// A keyed caller is always tracked on its own.
 	if _, ok := l.take("key:bot", 10, 1); !ok || l.windows["key:bot"] == nil {
 		t.Error("a keyed caller was caught by the overflow")
+	}
+}
+
+
+func TestSignedChoiceUsesPresentedIDsAndOriginalArguments(t *testing.T) {
+	signer, err := newChoiceSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &service{choices: signer}
+	var target *tool
+	for _, candidate := range allTools() {
+		if candidate.name == "beacon_get_node" {
+			target = candidate
+			break
+		}
+	}
+	if target == nil {
+		t.Fatal("missing node tool")
+	}
+	raw := json.RawMessage(`{"node":"ridge","onAmbiguous":"ask_user"}`)
+	a, err := target.parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := signer.seal(target.name, "node", canonical, []string{nodeA, nodeB}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &sdk.CallToolRequest{Params: &sdk.CallToolParamsRaw{
+		Name: target.name, Arguments: raw, RequestState: token,
+		InputResponses: sdk.InputResponseMap{choiceKey: &sdk.ElicitResult{Action: "accept", Content: map[string]any{"id": nodeB}}},
+	}}
+	chosen, env, answered, err := s.applyChoice(target, req)
+	if err != nil || env != nil || !answered {
+		t.Fatalf("valid receipt: %v %+v %v", err, env, answered)
+	}
+	parsed, err := target.parse(chosen)
+	if err != nil || parsed.str("node") != nodeB {
+		t.Fatalf("selected node: %v %v", parsed, err)
+	}
+	req.Params.Arguments = json.RawMessage(`{"node":"another","onAmbiguous":"ask_user"}`)
+	if _, _, _, err := s.applyChoice(target, req); err == nil {
+		t.Fatal("receipt accepted for changed arguments")
+	}
+	req.Params.Arguments = raw
+	req.Params.InputResponses[choiceKey] = &sdk.ElicitResult{Action: "accept", Content: map[string]any{"id": "00000000-0000-0000-0000-000000000099"}}
+	if _, _, _, err := s.applyChoice(target, req); err == nil {
+		t.Fatal("receipt accepted for an unoffered candidate")
+	}
+	req.Params.InputResponses[choiceKey] = &sdk.ElicitResult{Action: "decline"}
+	if _, env, answered, err := s.applyChoice(target, req); err != nil || !answered || env == nil || env.Status != "ambiguous" {
+		t.Fatalf("declined selection: %+v %v", env, err)
 	}
 }
