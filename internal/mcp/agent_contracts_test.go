@@ -223,3 +223,90 @@ func TestRawUnknownAreaAndMissingPosition(t *testing.T) {
 		t.Fatalf("missing position: %+v",env)
 	}
 }
+
+
+func TestSavedRouteCursorPreservesTiesAndFilters(t *testing.T) {
+	f := newFakeReads()
+	f.json("/iatas", `[{"iata":"YOW"},{"iata":"YUL"}]`)
+	f.routes["/routes"] = func(r *http.Request) (int,string) {
+		q:=r.URL.Query()
+		if q.Get("limit")!="2" {
+			t.Errorf("lookahead: %v",q)
+		}
+		if q.Get("cursor")=="" {
+			return 200,`[{"id":2,"lastSeen":1767225600000},{"id":1,"lastSeen":1767225600000}]`
+		}
+		if q.Get("cursor")!="1767225600000" || q.Get("cursorId")!="2" {
+			t.Errorf("cursor lost timestamp tie: %v",q)
+		}
+		return 200,`[{"id":1,"lastSeen":1767225600000}]`
+	}
+	cs:=connect(t,newTestServer(t,testConfig(t,nil),f).URL,"")
+	env,_:=call(t,cs,"beacon_search_routes",map[string]any{"iata":"YOW","limit":1})
+	if env.Page==nil || !env.Page.HasMore || env.Page.NextCursor=="" || count(env.Data)!=1 {
+		t.Fatalf("first page: %+v",env)
+	}
+	cursor:=env.Page.NextCursor
+	env,_=call(t,cs,"beacon_search_routes",map[string]any{"iata":"YOW","limit":1,"cursor":cursor})
+	if env.Page==nil || env.Page.HasMore || count(env.Data)!=1 {
+		t.Fatalf("last page: %+v",env)
+	}
+	env,res:=call(t,cs,"beacon_search_routes",map[string]any{"iata":"YUL","limit":1,"cursor":cursor})
+	if !res.IsError || env.Error==nil || env.Error.Code!=codeInvalidArgument {
+		t.Fatalf("changed filters: %+v",env)
+	}
+}
+
+func TestDailySeriesDoesNotInventDistinctDailyObservers(t *testing.T) {
+	raw:=json.RawMessage(`{"since":1767225600000,"until":1767236400000,"hours":[{"hour":1767225600000,"status":"complete","values":{"observations":10,"uniquePackets":5,"activeObservers":2,"snrSamples":2,"snrSum":-10}},{"hour":1767229200000,"status":"complete","values":{"observations":20,"uniquePackets":6,"activeObservers":3,"snrSamples":3,"snrSum":-5}},{"hour":1767232800000,"status":"missing"}],"summary":{"observations":30,"uniquePackets":11,"activeObservers":3}}`)
+	sh,err:=shape(raw,true)
+	if err!=nil { t.Fatal(err) }
+	env:=&envelope{Data:sh.value}
+	addSeriesCoverage(env)
+	compactStatsSeries(env,args{"interval":"24h"})
+	data:=env.Data.(map[string]any)
+	days:=data["days"].([]any)
+	day:=days[0].(map[string]any)
+	values:=day["values"].(map[string]any)
+	if len(days)!=1 || day["status"]!="partial" || day["missingHours"]!=1 || values["observations"]!=float64(30) || values["observerHours"]!=float64(5) || values["snrAvg"]!=float64(-3) || values["activeObservers"]!=nil {
+		t.Fatalf("daily aggregation: %+v",day)
+	}
+	if data["hours"]!=nil || data["summary"].(map[string]any)["activeObservers"]==nil {
+		t.Fatalf("summary or compact series lost: %+v",data)
+	}
+}
+
+func TestScopeSpellingAndObserverFacetsRemainExplicit(t *testing.T) {
+	f:=newFakeReads()
+	f.json("/packets",`{"items":[],"hasMore":false}`)
+	f.json("/scopes",`["#Europe","#europe","#eu"]`)
+	f.routes["/observers"]=func(r *http.Request)(int,string){
+		if r.URL.Query().Get("type")!="" {
+			return 200,`{"items":[],"hasMore":false}`
+		}
+		return 200,`{"items":[{"id":"`+nodeA+`","observerType":"future-client"}],"hasMore":true,"nextPageCursor":"more"}`
+	}
+	cs:=connect(t,newTestServer(t,testConfig(t,nil),f).URL,"")
+	env,_:=call(t,cs,"beacon_search_packets",map[string]any{"scope":"#EUROPE"})
+	if env.Scope["didYouMean"]==nil || count(env.Data)!=0 {
+		t.Fatalf("scope suggestion: %+v",env)
+	}
+	env,_=call(t,cs,"beacon_search_packets",map[string]any{"scope":"#Europe"})
+	if env.Scope["didYouMean"]!=nil {
+		t.Fatalf("exact scope must not be rewritten: %+v",env)
+	}
+	env,_=call(t,cs,"beacon_search_observers",map[string]any{"type":"unknown","includeTypeFacets":true})
+	facets,ok:=env.Scope["typeFacets"].(map[string]any)
+	if !ok || facets["complete"]!=false || facets["counts"].(map[string]any)["future-client"]!=float64(1) {
+		t.Fatalf("bounded type facets: %+v",env)
+	}
+}
+
+func TestNoHubDoesNotAdvertiseSubscriptions(t *testing.T) {
+	srv:=newTestServer(t,testConfig(t,nil),newFakeReads())
+	_,body:=post(t,srv.URL,nil,`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+	var result struct { Result struct { Capabilities struct { Resources *struct{ Subscribe bool `json:"subscribe"` } `json:"resources"` } `json:"capabilities"` } `json:"result"` }
+	if err:=json.Unmarshal([]byte(body),&result); err!=nil || result.Result.Capabilities.Resources==nil || result.Result.Capabilities.Resources.Subscribe {
+		t.Fatalf("initialize advertises unavailable subscription support: %s (%v)",body,err)
+	}
+}
