@@ -65,11 +65,26 @@ func validPosition(lat, lng float64) bool {
 // All polygon boundaries, including hole edges, count as local; hole interiors
 // remain outside. Location is self-reported, so this is an indication only.
 func (local *Local) PossiblyForeign(role int16, lat, lng *float64) *bool {
-	if local == nil || role != int16(meshcore.AdvertTypeRepeater) || lat == nil || lng == nil || !validPosition(*lat, *lng) {
+	if role != int16(meshcore.AdvertTypeRepeater) {
+		return nil
+	}
+	inside := local.ContainsPosition(lat, lng)
+	if inside == nil {
+		return nil
+	}
+	foreign := !*inside
+	return &foreign
+}
+
+// ContainsPosition reports membership in the configured polygon union, or nil
+// if the position is unknown or invalid. The same boundary semantics apply to
+// every node type; PossiblyForeign remains repeater-specific.
+func (local *Local) ContainsPosition(lat, lng *float64) *bool {
+	if local == nil || lat == nil || lng == nil || !validPosition(*lat, *lng) {
 		return nil
 	}
 	point := orb.Point{*lng, *lat}
-	foreign := true
+	contains := false
 	for _, poly := range local.polygons {
 		if !poly.bound.Contains(point) || !planar.RingContains(poly.rings[0], point) {
 			continue
@@ -82,7 +97,7 @@ func (local *Local) PossiblyForeign(role int16, lat, lng *float64) *bool {
 			}
 		}
 		if inside {
-			foreign = false
+			contains = true
 			break
 		}
 	}
