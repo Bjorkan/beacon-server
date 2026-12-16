@@ -3,14 +3,15 @@
 
 package mcp
 
-import (
-	"encoding/json"
-	"fmt"
-	"maps"
+import "maps"
 
-	"github.com/google/jsonschema-go/jsonschema"
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-)
+// envelopeSchema is the output schema every tool shares. It is kept small because clients send every
+// tool definition with each model request; the fields are described once, in the server instructions.
+var envelopeSchema = map[string]any{
+	"type":       "object",
+	"properties": map[string]any{"status": map[string]any{"type": "string", "enum": []string{"ok", "not_found", "ambiguous", "error"}}},
+	"required":   []string{"status"},
+}
 
 // Keep the shared envelope and specialize only stable fields. Optional fields
 // can be omitted by projection, compact output, or absent upstream values.
@@ -92,32 +93,4 @@ func outputSchema(name string) map[string]any {
 		})
 	}
 	return schema
-}
-
-// Resolve the same schema the client receives once per tool registration.
-func resolveSchema(schema map[string]any) (*jsonschema.Resolved, error) {
-	body, err := json.Marshal(schema)
-	if err != nil {
-		return nil, err
-	}
-	var parsed jsonschema.Schema
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, err
-	}
-	return parsed.Resolve(nil)
-}
-
-func validateStructuredResult(validator *jsonschema.Resolved, result *sdk.CallToolResult) error {
-	if validator == nil || result == nil {
-		return fmt.Errorf("missing result or schema")
-	}
-	body, ok := result.StructuredContent.(json.RawMessage)
-	if !ok {
-		return fmt.Errorf("missing structured JSON result")
-	}
-	var value any
-	if err := json.Unmarshal(body, &value); err != nil {
-		return err
-	}
-	return validator.Validate(value)
 }

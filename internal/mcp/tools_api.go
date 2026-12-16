@@ -9,14 +9,15 @@ import (
 	"strings"
 )
 
+type listOperationsInput struct {
+	Group     string `json:"group,omitempty" jsonschema:"Only operations in this group, e.g. nodes, stats or routes."`
+	Operation string `json:"operation,omitempty" jsonschema:"An operation ID, to see its parameters. Takes precedence over group when both are given."`
+}
+
 func apiTools() []*tool {
-	list := &tool{
+	list := typedTool(&tool{
 		name: "beacon_list_operations", title: "List API operations",
 		desc: "List public read operation IDs or inspect one operation's parameters.",
-		args: []arg{
-			{name: "group", kind: "string", desc: "Only operations in this group, e.g. nodes, stats or routes."},
-			{name: "operation", kind: "string", desc: "An operation ID, to see its parameters. Takes precedence over group when both are given."},
-		},
 		run: func(_ context.Context, s *service, a args) (*envelope, error) {
 			if id := a.str("operation"); id != "" {
 				op, ok := s.ops[id]
@@ -51,7 +52,7 @@ func apiTools() []*tool {
 			}
 			return &envelope{Data: rows, Summary: strconv.Itoa(len(rows)) + " operation(s). Pass one as operation to see its parameters."}, nil
 		},
-	}
+	}, func(in listOperationsInput) args { return args{"group": in.Group, "operation": in.Operation} })
 	// call_operation takes a free-form object, so it declares its own schema.
 	call := &tool{
 		name: "beacon_call_operation", title: "Call an API operation",

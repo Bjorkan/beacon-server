@@ -44,12 +44,21 @@ func rowContains(row map[string]any, text string, keys ...string) bool {
 // maxAreas bounds the area list. A server that imports a full airport catalogue has several hundred.
 const maxAreas = 1000
 
+type serverInfoInput struct {
+	Detail string `json:"detail,omitempty" jsonschema:"Concise or detailed."`
+}
+
+type listAreasInput struct {
+	Country string `json:"country,omitempty" jsonschema:"Only IATA codes in this country: ISO 3166-1 two-letter code, e.g. CA or US."`
+	Search  string `json:"search,omitempty" jsonschema:"Only IATA codes or regions whose code, slug or name contains this text."`
+	Detail  string `json:"detail,omitempty" jsonschema:"Concise or detailed."`
+}
+
 func networkTools() []*tool {
 	return []*tool{
-		{
+		typedTool(&tool{
 			name: "beacon_get_server_info", title: "Server info",
 			desc: "Server version, features, units and effective MCP limits.",
-			args: []arg{argDetail},
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				raw, err := s.get(ctx, "/info", nil)
 				if err != nil {
@@ -82,14 +91,10 @@ func networkTools() []*tool {
 					},
 				}}, nil
 			},
-		},
-		{
+		}, func(in serverInfoInput) args { return args{"detail": in.Detail} }),
+		typedTool(&tool{
 			name: "beacon_list_areas", title: "List areas",
 			desc: "Discover IATA codes, names, geography and regions; filter by country or search.",
-			args: []arg{
-				{name: "country", kind: "string", desc: "Only IATA codes in this country: ISO 3166-1 two-letter code, e.g. CA or US."},
-				{name: "search", kind: "string", desc: "Only IATA codes or regions whose code, slug or name contains this text."},
-				argDetail},
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				country, search := strings.ToUpper(a.str("country")), searchFold(a.str("search"))
 				if country != "" && !countryCode.MatchString(country) {
@@ -155,7 +160,7 @@ func networkTools() []*tool {
 				return &envelope{Data: out, Scope: scope, Notes: notes,
 					Summary: strconv.Itoa(count(out["iatas"])) + " IATA area(s) and " + strconv.Itoa(count(out["regions"])) + " region(s). country and continent describe the code's reference geography, not where traffic was heard."}, nil
 			},
-		},
+		}, func(in listAreasInput) args { return args{"country": in.Country, "search": in.Search, "detail": in.Detail} }),
 		{
 			name: "beacon_get_network_overview", title: "Network overview",
 			desc: "24 rolled hours of activity, historical node types and payload mix. Separate snapshots.",

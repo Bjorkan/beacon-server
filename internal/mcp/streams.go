@@ -295,6 +295,8 @@ func (s *service) limitMiddleware(next sdk.MethodHandler) sdk.MethodHandler {
 			ctx = withTraceContext(ctx, extra.Header)
 		}
 		switch method {
+		case "tools/call":
+			return s.toolCallMiddleware(ctx, method, req, next)
 		case "initialize":
 			// Legacy clients require a persistent session for subscriptions. This
 			// endpoint is stateless; keep modern discover capabilities unchanged.
