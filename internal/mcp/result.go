@@ -116,7 +116,7 @@ func (s *shaped) walk(key string, v any, detailed bool) any {
 	case json.Number:
 		if !detailed && timeKey(key) {
 			if ms, err := x.Int64(); err == nil && ms >= 1e11 && ms < 1e14 {
-				return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+				return time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
 			}
 		}
 		return x
