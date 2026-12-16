@@ -266,6 +266,9 @@ func (s *service) register(t *tool) {
 // back as results with isError, so the model can read them and try again.
 func (s *service) callTool(ctx context.Context, t *tool, req *sdk.CallToolRequest) *sdk.CallToolResult {
 	start := time.Now()
+	if s.cfg.Progress {
+		ctx = withToolProgress(ctx, req)
+	}
 	c := caller{name: "public"}
 	if req.Extra != nil {
 		c = callerFrom(req.Extra.Header)
