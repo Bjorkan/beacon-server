@@ -250,7 +250,7 @@ func trafficTools() []*tool {
 				{name: "crossArea", kind: "boolean", desc: "With from and to: search routes that cross between the given IATA areas."},
 				{name: "direction", kind: "string", enum: []string{"out", "in", "either"}, desc: "With from and to: out (default) is from to to, in is the reverse, either searches both."},
 				{name: "hopCount", kind: "integer", min: 1, max: 64, desc: "Listing only: exact number of hops."},
-				argLimit, argDetail},
+				argLimit, argCursor, argDetail},
 			run: func(ctx context.Context, s *service, a args) (*envelope, error) {
 				q, scope := url.Values{}, map[string]any{}
 				if err := area(a, q, scope); err != nil {
@@ -261,6 +261,12 @@ func trafficTools() []*tool {
 					return nil, errInvalid("Give both from and to, or neither.")
 				}
 				cross, _ := a.boolean("crossArea")
+				if from != "" && (a.has("cursor") || a.has("hopCount")) {
+					return nil, errInvalid("cursor and hopCount apply only to saved-route listing, without from and to.")
+				}
+				if cross && len(canonicalAreaSet(strings.Split(q.Get("iatas"), ","))) < 2 {
+					return nil, errInvalid("crossArea needs at least two distinct IATA codes.")
+				}
 				path := "/routes"
 				switch {
 				case from != "" && cross:
@@ -275,7 +281,7 @@ func trafficTools() []*tool {
 					if cross {
 						return nil, errInvalid("crossArea needs from and to.")
 					}
-					q.Set("limit", strconv.Itoa(a.limit()))
+					q.Set("limit", strconv.Itoa(a.limit()+1))
 					if a.has("hopCount") {
 						q.Set("hopCount", strconv.Itoa(a.integer("hopCount", 0)))
 					}
@@ -290,7 +296,12 @@ func trafficTools() []*tool {
 				if err := s.validateAreaQuery(ctx, q); err != nil {
 					return nil, err
 				}
-				if from != "" && dir != "out" {
+				if from == "" {
+					return s.listRoutePage(ctx, a, q, scope)
+				}
+				scope["direction"] = dir
+				scope["effectiveQuery"] = q
+				if dir != "out" {
 					scope["direction"] = dir
 					fromKey, toKey := "from", "to"
 					if cross {
@@ -318,8 +329,11 @@ func trafficTools() []*tool {
 						if err != nil {
 							return nil, err
 						}
-						list, _ := truncateList(sh.value, a.limit())
+						list, page := truncateList(sh.value, a.limit())
 						out[d], total = list, total+count(list)
+						if page != nil {
+							scope[d+"Truncated"] = true
+						}
 					}
 					return &envelope{Data: out, Scope: scope, Notes: []string{untrustedNote},
 						Summary: strconv.Itoa(total) + " route(s). out is from to to, in is the reverse."}, nil
