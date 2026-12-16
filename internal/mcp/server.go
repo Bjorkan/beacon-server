@@ -81,12 +81,12 @@ func New(o Options) http.Handler {
 		SetCacheable: func(_ context.Context, req sdk.Request, cache *sdk.Cacheable) {
 			// Conservative: never allow cross-client reuse, including on private servers.
 			cache.CacheScope = "private"
-			switch req.(type) {
+			switch r := req.(type) {
 			case *sdk.ServerRequest[*sdk.DiscoverParams], *sdk.ListToolsRequest, *sdk.ListPromptsRequest, *sdk.ListResourcesRequest, *sdk.ListResourceTemplatesRequest:
 				cache.TTLMs = 300000
 			case *sdk.ReadResourceRequest:
 				// Only embedded skill documents are immutable for this process.
-				if strings.HasPrefix(req.(*sdk.ReadResourceRequest).Params.URI, "skill://") {
+				if r.Params != nil && strings.HasPrefix(r.Params.URI, "skill://") {
 					cache.TTLMs = skillTTLMs
 				} else {
 					cache.TTLMs = 0
@@ -149,7 +149,7 @@ Results
 - Every tool returns: status (ok, not_found, ambiguous or error), summary, scope (the area and time window used), data, page (hasMore with nextCursor, or truncated), candidates, links, notes, and error (code, message, retryAfterSeconds).
 
 How to use
-- Tools take a node or observer by UUID, name or key. If a name matches several, the result has status "ambiguous" and a candidates list: ask the user which one, then call again with its id.
+- Tools take a node or observer by UUID, name or key. If a name matches several, the result has status "ambiguous" and a candidates list: inspect the candidates and call again with the matching id; ask the user if the match is uncertain. Explicitly request onAmbiguous=ask_user for supported interactive clients.
 - Normal tool timestamps are ISO 8601 UTC; raw API operations retain epoch-ms. Lists default to 20 rows and stop at 50; use page.nextCursor for more.
 - status "not_found" means the thing does not exist here. A missing value means not reported, not zero.
 - Data shows what observers heard and stored. It is not proof of what is reachable right now. Historical packet counts sum per-hour distinct hashes; a packet heard across an hour boundary can count more than once. Missing hours are not zero-traffic hours.
