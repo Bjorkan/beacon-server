@@ -76,22 +76,7 @@ func (s *Store) GetStatsObservations(ctx context.Context, iatas []string, since 
 }
 
 func (s *Store) GetStatsPayloadBreakdown(ctx context.Context, iatas []string, since time.Time) ([]api.PayloadBreakdownItem, error) {
-	return s.GetStatsPayloadBreakdownWindow(ctx, iatas, since, time.Time{})
-}
-
-// GetStatsPayloadBreakdownWindow applies an optional exclusive end. Bounded
-// reads include only complete rollup hours, matching the series definition.
-func (s *Store) GetStatsPayloadBreakdownWindow(ctx context.Context, iatas []string, since, until time.Time) ([]api.PayloadBreakdownItem, error) {
-	var end pgtype.Timestamptz
-	if !until.IsZero() {
-		end = ts(until.UTC().Truncate(time.Hour))
-		if since.IsZero() {
-			since = end.Time.Add(-24 * time.Hour)
-		}
-	}
-	rows, err := s.q.GetStatsPayloadBreakdown(ctx, sqlc.GetStatsPayloadBreakdownParams{
-		Iatas: iatas, Since: rollupSince(since, 24*time.Hour), Until: end,
-	})
+	rows, err := s.q.GetStatsPayloadBreakdown(ctx, sqlc.GetStatsPayloadBreakdownParams{Iatas: iatas, Since: rollupSince(since, 24*time.Hour)})
 	if err != nil {
 		return nil, err
 	}
